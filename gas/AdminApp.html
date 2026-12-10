@@ -211,13 +211,21 @@ var App = (function () {
       host.innerHTML = UI.empty(t('errors.generic'), '');
       return;
     }
+
+    // Each render gets a fresh mount node. Page modules add listeners to it, so
+    // replacing the node (rather than its innerHTML) guarantees that navigation
+    // and in-page refreshes never stack duplicate handlers.
+    host.innerHTML = '';
+    var mount = document.createElement('div');
+    mount.className = 'page-root';
+    host.appendChild(mount);
     var titleKey = definition.title || ('nav.' + (state.route ? state.route.page : 'dashboard'));
     var titleEl = document.getElementById('pageTitle');
     if (titleEl) titleEl.textContent = t(titleKey);
     var crumbEl = document.getElementById('pageCrumb');
     if (crumbEl) crumbEl.textContent = definition.crumb ? t(definition.crumb) : (state.branding.organisationShort || 'PPS UniSZA');
 
-    if (!keep) host.innerHTML = '<div class="stack">' + UI.skeleton(3) + '</div>';
+    if (!keep) mount.innerHTML = '<div class="stack">' + UI.skeleton(3) + '</div>';
     var ctx = {
       route: state.route,
       state: state,
@@ -227,10 +235,10 @@ var App = (function () {
       refresh: function () { renderPage(true); }
     };
     try {
-      definition.render(host, ctx);
+      definition.render(mount, ctx);
     } catch (err) {
       console.error(err);
-      host.innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+      mount.innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
     }
   }
 

@@ -31,7 +31,7 @@ Set these in **Project Settings → Script Properties**:
 
 | Property | Required | Purpose |
 | --- | --- | --- |
-| `SPREADSHEET_ID` | yes | `1ZxDpx9oPWkgE2iVzjd2kdR3Vu5be-RLIn_63OSNDAlw` |
+| `SPREADSHEET_ID` | yes | the workbook id from its URL (`/spreadsheets/d/<ID>/edit`); never commit it |
 | `DRIVE_FOLDER_ID` | recommended | default folder for event materials |
 | `SYSTEM_DEFAULT_LANG` | optional | `en` (default) or `my` |
 | `SUPPORT_EMAIL` | optional | reply-to and footer address |
