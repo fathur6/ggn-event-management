@@ -2,7 +2,7 @@
 
 Date: 10 December 2026
 Module version: 1.0.0
-Apps Script version created: 9
+Apps Script version created: 11
 Deployment: `AKfycbx46zkyDXmV4-27K4axzrK6cSCRViOvbEY3xmtYsP47gZopaVi2qg8czLe9RVvQ2_Jf`
 
 ## Summary
@@ -10,7 +10,7 @@ Deployment: `AKfycbx46zkyDXmV4-27K4axzrK6cSCRViOvbEY3xmtYsP47gZopaVi2qg8czLe9RVv
 | Layer | Result |
 | --- | --- |
 | Syntax of all 17 server files and 24 inline script blocks | PASS (`tests/check-syntax.mjs`, 40 blocks parsed) |
-| Automated business-logic and integration tests | **49 passed, 0 failed** (`tests/run.mjs`) |
+| Automated business-logic and integration tests | **51 passed, 0 failed** (`tests/run.mjs`) |
 | Bilingual dictionary parity | PASS (every English key has a Bahasa Melayu value) |
 | Live deployment access | **BLOCKED — owner authorisation outstanding** (see §4) |
 | Live database initialisation | **NOT RUN** — requires the same owner action |
@@ -18,7 +18,7 @@ Deployment: `AKfycbx46zkyDXmV4-27K4axzrK6cSCRViOvbEY3xmtYsP47gZopaVi2qg8czLe9RVv
 
 Nothing in this report claims a live verification that did not happen.
 
-## 1. Automated tests (49)
+## 1. Automated tests (51)
 
 The suite runs the real `gas/*.gs` files inside an in-memory Apps Script
 environment (`tests/harness.mjs`) that implements Sheets, Properties, Locks,
@@ -123,7 +123,7 @@ covered by the UAT checklist in `DEPLOYMENT.md` §7:
 | Item | Status |
 | --- | --- |
 | Code pushed to script `16cocFfUHt669er3QYtkFR8fvP6i2O4pfuRr6qGSN2TWuNoDQ4YfsJmj4` | done |
-| Version 9 created and deployed | done |
+| Version 11 created and deployed | done |
 | Versioned deployment created (`…Q2_Jf`) | done |
 | `/exec` served to an anonymous visitor | **fails**: Google returns an access-denied/consent page |
 | `initializeDatabase()` executed against the workbook | **not run** |

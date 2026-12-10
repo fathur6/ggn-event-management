@@ -263,7 +263,7 @@ function apiListResources(payload) {
 function apiUploadResource(payload, blob) {
   try {
     var session = getSession_();
-    var fileBlob = blob || null;
+    var fileBlob = normaliseUploadValue_(blob);
     if (!fileBlob && payload && payload.dataUrl) {
       fileBlob = dataUrlToBlob_(payload.dataUrl, payload.fileName, payload.mimeType);
     }
@@ -281,6 +281,19 @@ function apiUpdateResource(payload) {
 function apiDeleteResource(payload) {
   var session = getSession_();
   return ok_(deleteResource_(session, payload));
+}
+
+/** Accepts a Blob or a form object whose named file input is a Blob. */
+function normaliseUploadValue_(value) {
+  if (!value) return null;
+  if (typeof value.getBytes === 'function') return value;
+  if (typeof value !== 'object') return null;
+  var keys = Object.keys(value);
+  for (var i = 0; i < keys.length; i += 1) {
+    var item = value[keys[i]];
+    if (item && typeof item.getBytes === 'function') return item;
+  }
+  return null;
 }
 
 function apiResourcePayload(payload) {

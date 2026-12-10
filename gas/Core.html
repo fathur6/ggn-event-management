@@ -31,32 +31,67 @@ var GAS = (function () {
     });
   }
 
-  function upload(fnName, payload, fileInput) {
+  /**
+   * File upload.
+   *
+   * Apps Script's argument marshalling rejects a File/Blob (and, in the
+   * sandboxed iframe, a programmatically supplied <form>) with
+   * "Failed due to illegal value in property: 1". The reliable path is to read
+   * the file locally as a data URL and send a plain string; the server converts
+   * it back to a Blob with the same MIME type and size checks.
+   */
+  var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+  function upload(fnName, payload, formOrInput) {
     return new Promise(function (resolve, reject) {
       if (typeof google === 'undefined' || !google.script || !google.script.run) {
         reject(new Error('Preview mode: uploads are unavailable.'));
         return;
       }
-      var runner = google.script.run
-        .withSuccessHandler(function (result) {
-          if (!result) { reject(new Error('Empty response from the server.')); return; }
-          if (result.ok) { resolve(result.data); return; }
-          var error = result.error || {};
-          var err = new Error(error.message || 'Upload failed');
-          err.code = error.code || 'ERROR';
-          err.details = error.details || null;
-          reject(err);
-        })
-        .withFailureHandler(function (error) {
-          var err = new Error((error && error.message) || 'The upload did not complete.');
-          err.code = 'NETWORK';
-          reject(err);
-        });
-      if (fileInput && fileInput.files && fileInput.files.length) {
-        runner.apiUploadResource(payload || {}, fileInput.files[0]);
-      } else {
-        runner.apiUploadResource(payload || {}, null);
+
+      var input = null;
+      if (formOrInput) {
+        if (formOrInput.tagName === 'INPUT') input = formOrInput;
+        else if (formOrInput.querySelector) input = formOrInput.querySelector('input[type="file"]');
       }
+      var file = input && input.files && input.files[0];
+      if (!file) {
+        reject(new Error('Choose a file to upload, or add an external link.'));
+        return;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        reject(new Error('Files must be 25 MB or smaller.'));
+        return;
+      }
+
+      var reader = new FileReader();
+      reader.onerror = function () {
+        reject(new Error('The selected file could not be read.'));
+      };
+      reader.onload = function () {
+        var body = Object.assign({}, payload || {}, {
+          dataUrl: String(reader.result || ''),
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream'
+        });
+        google.script.run
+          .withSuccessHandler(function (result) {
+            if (!result) { reject(new Error('Empty response from the server.')); return; }
+            if (result.ok) { resolve(result.data); return; }
+            var error = result.error || {};
+            var err = new Error(error.message || 'Upload failed');
+            err.code = error.code || 'ERROR';
+            err.details = error.details || null;
+            reject(err);
+          })
+          .withFailureHandler(function (error) {
+            var err = new Error((error && error.message) || 'The upload did not complete.');
+            err.code = 'NETWORK';
+            reject(err);
+          })
+          .apiUploadResource(body);
+      };
+      reader.readAsDataURL(file);
     });
   }
 

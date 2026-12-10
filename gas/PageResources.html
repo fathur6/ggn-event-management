@@ -88,7 +88,7 @@
         title: t('form.upload'),
         subtitle: t('form.resources_intro'),
         size: 'wide',
-        body: '<div class="form-grid">' +
+        body: '<form class="form-grid" data-upload-form onsubmit="return false">' +
           '<label class="field"><span class="field__label">' + U.esc(t('form.material_title')) + ' <span class="req">*</span></span><input class="input" data-u="title"></label>' +
           '<label class="field"><span class="field__label">' + U.esc(t('form.material_title_my')) + '</span><input class="input" data-u="titleMY"></label>' +
           '<label class="field"><span class="field__label">' + U.esc(t('form.material_type')) + '</span><select class="select" data-u="type">' +
@@ -100,8 +100,8 @@
           '<option value="ADMIN">' + U.esc(I18n.lang() === 'my' ? 'Pentadbir sahaja' : 'Administrators only') + '</option>' +
           '</select></label>' +
           '<label class="field field--full"><span class="field__label">' + U.esc(t('common.file')) + '</span>' +
-          '<input class="input" type="file" data-u="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.ppt,.pptx,.docx,.xlsx,.html"></label>' +
-          '</div>',
+          '<input class="input" type="file" name="file" data-u="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.ppt,.pptx,.docx,.xlsx,.html"></label>' +
+          '</form>',
         footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
           '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
         onMount: function (root, close) {
@@ -114,8 +114,8 @@
               type: root.querySelector('[data-u="type"]').value,
               visibility: root.querySelector('[data-u="visibility"]').value
             };
-            var file = root.querySelector('[data-u="file"]');
-            GAS.upload('apiUploadResource', payload, file).then(function (saved) {
+            var form = root.querySelector('[data-upload-form]');
+            GAS.upload('apiUploadResource', payload, form).then(function (saved) {
               close();
               if (saved.linkSharingBlocked) UI.toast(t('resources.link_blocked'), 'error', 9000);
               else UI.toast(t('resources.uploaded'), 'success');

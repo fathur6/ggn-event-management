@@ -565,6 +565,72 @@ test('a public poster is stored and served', () => {
   h.properties.delete('DRIVE_FOLDER_ID');
 });
 
+test('a form object from google.script.run is unwrapped to its file', () => {
+  const folderId = 'FolderForm123456789';
+  const folder = {
+    getId: () => folderId, getName: () => 'Form Folder',
+    getFoldersByName: () => ({ hasNext: () => false, next: () => null }),
+    createFolder: () => folder,
+    createFile: blob => {
+      const id = 'file-form-upload';
+      h.driveFiles.set('file:' + id, {
+        getId: () => id, getName: () => blob.getName(), getSize: () => blob.getBytes().length,
+        getBlob: () => blob, setSharing: () => {}, setTrashed: () => {},
+        getParents: () => ({ hasNext: () => false, next: () => null }),
+        getDateCreated: () => new Date()
+      });
+      return h.driveFiles.get('file:' + id);
+    },
+    getFiles: () => ({ hasNext: () => false, next: () => null })
+  };
+  h.driveFiles.set('folder:' + folderId, folder);
+  h.properties.set('DRIVE_FOLDER_ID', folderId);
+
+  const blob = h.run('Utilities.newBlob(Utilities.base64Encode("25504446"), "application/pdf", "deck.pdf")');
+  const saved = ok(h.call('apiCallUpload', 'apiUploadResource', {
+    eventID: eventA.event.eventID, title: 'Workshop deck', type: 'SLIDES', visibility: 'REGISTERED'
+  }, { file: blob }));
+  equal(saved.type, 'SLIDES');
+  equal(saved.mimeType, 'application/pdf');
+  h.properties.delete('DRIVE_FOLDER_ID');
+});
+
+test('a data URL upload is rebuilt into a Blob server-side', () => {
+  const folderId = 'FolderData123456789';
+  const folder = {
+    getId: () => folderId, getName: () => 'Data Folder',
+    getFoldersByName: () => ({ hasNext: () => false, next: () => null }),
+    createFolder: () => folder,
+    createFile: blob => {
+      const id = 'file-data-upload';
+      h.driveFiles.set('file:' + id, {
+        getId: () => id, getName: () => blob.getName(), getSize: () => blob.getBytes().length,
+        getBlob: () => blob, setSharing: () => {}, setTrashed: () => {},
+        getParents: () => ({ hasNext: () => false, next: () => null }),
+        getDateCreated: () => new Date()
+      });
+      return h.driveFiles.get('file:' + id);
+    },
+    getFiles: () => ({ hasNext: () => false, next: () => null })
+  };
+  h.driveFiles.set('folder:' + folderId, folder);
+  h.properties.set('DRIVE_FOLDER_ID', folderId);
+
+  const dataUrl = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a', 'hex').toString('base64');
+  const saved = ok(h.call('apiCallUpload', 'apiUploadResource', {
+    eventID: eventA.event.eventID,
+    title: 'Poster from data URL',
+    type: 'POSTER',
+    visibility: 'ADMIN',
+    dataUrl: dataUrl,
+    fileName: 'poster.png',
+    mimeType: 'image/png'
+  }, null));
+  equal(saved.mimeType, 'image/png');
+  equal(saved.fileSize, 8);
+  h.properties.delete('DRIVE_FOLDER_ID');
+});
+
 test('audit entries are written without participant answers', () => {
   const entries = h.rows('AuditLog');
   assert(entries.length > 5, 'audit log populated');
