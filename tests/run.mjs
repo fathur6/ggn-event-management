@@ -7,7 +7,7 @@
  * resilience, ICS output, exports, migration idempotency and audit logging.
  */
 import { createHarness } from './harness.mjs';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -589,6 +589,20 @@ test('every English message has a Bahasa Melayu counterpart', () => {
   const missing = [...en].filter(key => !my.has(key));
   equal(missing.length, 0, 'missing MY keys: ' + missing.join(', '));
   assert(en.size > 200, 'dictionary is substantial (' + en.size + ' keys)');
+});
+
+test('every translation key used by the interface exists', () => {
+  const dictionary = readFileSync(join(ROOT, 'gas/I18n.html'), 'utf8').split('en: {')[1].split('my: {')[0];
+  const known = new Set([...dictionary.matchAll(/'([a-z0-9_.]+)':/g)].map(match => match[1]));
+  const files = readdirSync(join(ROOT, 'gas')).filter(file => file.endsWith('.html'));
+  const missing = [];
+  for (const file of files) {
+    const source = readFileSync(join(ROOT, 'gas', file), 'utf8');
+    for (const match of source.matchAll(/\bt\('([a-z0-9_.]+)'\)/g)) {
+      if (!known.has(match[1])) missing.push(match[1] + ' (' + file + ')');
+    }
+  }
+  equal(missing.length, 0, 'missing keys: ' + [...new Set(missing)].join(', '));
 });
 
 console.log('\nSummary');

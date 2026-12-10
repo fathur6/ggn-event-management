@@ -321,7 +321,9 @@
         '<section class="card"><div class="card__head"><div><h2>' + U.esc(t('form.section.form_builder')) + '</h2>' +
         '<div class="card__head-sub">' + U.esc(t('form.form_intro')) + '</div></div><div class="card__spacer"></div>' +
         '<button class="btn btn--sm" data-action="add-question"' + (model.eventID ? '' : ' disabled title="' + U.attr(t('form.save_draft')) + '"') + '>' + icon('plus', 14) + ' ' + U.esc(t('form.add_question')) + '</button></div>' +
-        '<div id="fieldsList" class="card__body">' + UI.skeleton(3) + '</div></section>' +
+        '<div id="fieldsList" class="card__body">' + (model.eventID
+          ? UI.skeleton(3)
+          : '<div class="alert alert--info">' + icon('info', 17) + '<div>' + U.esc(t('form.save_draft')) + '</div></div>') + '</div></section>' +
         '</div>';
     }
 

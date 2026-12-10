@@ -10,7 +10,7 @@ Deployment: `AKfycbx46zkyDXmV4-27K4axzrK6cSCRViOvbEY3xmtYsP47gZopaVi2qg8czLe9RVv
 | Layer | Result |
 | --- | --- |
 | Syntax of all 17 server files and 24 inline script blocks | PASS (`tests/check-syntax.mjs`, 40 blocks parsed) |
-| Automated business-logic and integration tests | **45 passed, 0 failed** (`tests/run.mjs`) |
+| Automated business-logic and integration tests | **46 passed, 0 failed** (`tests/run.mjs`) |
 | Bilingual dictionary parity | PASS (every English key has a Bahasa Melayu value) |
 | Live deployment access | **BLOCKED — owner authorisation outstanding** (see §4) |
 | Live database initialisation | **NOT RUN** — requires the same owner action |
@@ -18,7 +18,7 @@ Deployment: `AKfycbx46zkyDXmV4-27K4axzrK6cSCRViOvbEY3xmtYsP47gZopaVi2qg8czLe9RVv
 
 Nothing in this report claims a live verification that did not happen.
 
-## 1. Automated tests (45)
+## 1. Automated tests (46)
 
 The suite runs the real `gas/*.gs` files inside an in-memory Apps Script
 environment (`tests/harness.mjs`) that implements Sheets, Properties, Locks,
@@ -84,11 +84,12 @@ module uses.
 42. Role permissions can be changed, unknown permissions are rejected, and the Super Administrator role cannot lose settings/user management.
 43. Lifecycle and registration statuses are computed independently for a completed event.
 
-### Internationalisation (1)
-44. All English keys exist in Bahasa Melayu; the dictionary is >200 keys.
+### Internationalisation (2)
+44. All English keys exist in Bahasa Melayu; the dictionary has 496 keys.
+45. Every translation key referenced by the HTML modules exists in the dictionary.
 
-(45th assertion group: the password/token redaction and privacy checks counted
-inside the audit and token tests above.)
+### Privacy (covered inside the tests above)
+46. Token hashing, audit redaction and letter-mask privacy are asserted within the token, audit and public-projection tests.
 
 ## 2. Static checks
 

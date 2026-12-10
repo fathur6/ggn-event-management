@@ -94,7 +94,7 @@ p { margin: 0 0 12px; }
   padding: 20px 20px 18px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-.sidebar__brand img { width: 44px; height: 44px; object-fit: contain; background: #fff; border-radius: 10px; padding: 5px; }
+.sidebar__brand img { width: auto; height: 38px; max-width: 108px; object-fit: contain; background: #fff; border-radius: 8px; padding: 4px 6px; }
 .sidebar__brand-text { display: flex; flex-direction: column; min-width: 0; }
 .sidebar__brand-title { color: #fff; font-weight: 650; font-size: 14px; letter-spacing: -0.01em; }
 .sidebar__brand-sub { color: #8f9ab5; font-size: 11px; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -403,7 +403,7 @@ button.kpi:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); bor
 
 /* --------------------------------------------------------------- wizard */
 
-.wizard-steps { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 14px; }
+.wizard-steps { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 16px; margin-bottom: 2px; }
 .wizard-step {
   display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 9px;
   border: 1px solid var(--line); background: var(--surface); color: var(--muted);
