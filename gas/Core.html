@@ -1,0 +1,495 @@
+<script>
+/* ==========================================================================
+   Core.html — API bridge, formatting, components and the client router.
+   Vanilla JS on purpose: no framework, no CDN, no build step inside Apps Script.
+   ========================================================================== */
+
+var GAS = (function () {
+  'use strict';
+  function call(fnName, payload) {
+    return new Promise(function (resolve, reject) {
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        reject(new Error('Preview mode: server calls are unavailable.'));
+        return;
+      }
+      google.script.run
+        .withSuccessHandler(function (result) {
+          if (!result) { reject(new Error('Empty response from the server.')); return; }
+          if (result.ok) { resolve(result.data); return; }
+          var error = result.error || {};
+          var err = new Error(error.message || 'Request failed');
+          err.code = error.code || 'ERROR';
+          err.details = error.details || null;
+          reject(err);
+        })
+        .withFailureHandler(function (error) {
+          var err = new Error((error && error.message) || 'The request did not complete.');
+          err.code = 'NETWORK';
+          reject(err);
+        })
+        .apiCall(fnName, payload || {}, window.__EXT_TOKEN__ || null);
+    });
+  }
+
+  function upload(fnName, payload, fileInput) {
+    return new Promise(function (resolve, reject) {
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        reject(new Error('Preview mode: uploads are unavailable.'));
+        return;
+      }
+      var runner = google.script.run
+        .withSuccessHandler(function (result) {
+          if (!result) { reject(new Error('Empty response from the server.')); return; }
+          if (result.ok) { resolve(result.data); return; }
+          var error = result.error || {};
+          var err = new Error(error.message || 'Upload failed');
+          err.code = error.code || 'ERROR';
+          err.details = error.details || null;
+          reject(err);
+        })
+        .withFailureHandler(function (error) {
+          var err = new Error((error && error.message) || 'The upload did not complete.');
+          err.code = 'NETWORK';
+          reject(err);
+        });
+      if (fileInput && fileInput.files && fileInput.files.length) {
+        runner.apiUploadResource(payload || {}, fileInput.files[0]);
+      } else {
+        runner.apiUploadResource(payload || {}, null);
+      }
+    });
+  }
+
+  function pub(fnName, payload) {
+    return new Promise(function (resolve, reject) {
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        reject(new Error('Preview mode: server calls are unavailable.'));
+        return;
+      }
+      google.script.run
+        .withSuccessHandler(function (result) {
+          if (!result) { reject(new Error('Empty response from the server.')); return; }
+          if (result.ok) { resolve(result.data); return; }
+          var error = result.error || {};
+          var err = new Error(error.message || 'Request failed');
+          err.code = error.code || 'ERROR';
+          err.details = error.details || null;
+          reject(err);
+        })
+        .withFailureHandler(function (error) {
+          var err = new Error((error && error.message) || 'The request did not complete.');
+          err.code = 'NETWORK';
+          reject(err);
+        })
+        .publicCall(fnName, payload || {});
+    });
+  }
+
+  return { call: call, upload: upload, pub: pub };
+})();
+
+var U = (function () {
+  'use strict';
+
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function attr(value) { return esc(value); }
+
+  function parseDate(value) {
+    if (!value) return null;
+    var text = String(value);
+    var match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+    if (!match) return null;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4] || 0), Number(match[5] || 0));
+  }
+
+  function fmtDate(value, options) {
+    var date = parseDate(value);
+    if (!date) return '—';
+    var locale = I18n.lang() === 'my' ? 'ms-MY' : 'en-MY';
+    try {
+      return new Intl.DateTimeFormat(locale, options || { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+    } catch (err) {
+      return date.toDateString();
+    }
+  }
+
+  function fmtLongDate(value) {
+    return fmtDate(value, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function fmtDateTime(value) {
+    var date = parseDate(value);
+    if (!date) return '—';
+    return fmtDate(value, { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' +
+      String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+  }
+
+  function dateRange(start, end) {
+    if (!start) return '—';
+    if (!end || end === start) return fmtLongDate(start);
+    var a = parseDate(start), b = parseDate(end);
+    if (!a || !b) return fmtLongDate(start);
+    var sameMonth = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+    var locale = I18n.lang() === 'my' ? 'ms-MY' : 'en-MY';
+    if (sameMonth) {
+      return a.getDate() + '–' + new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(b);
+    }
+    return fmtDate(start) + ' – ' + fmtDate(end);
+  }
+
+  function timeRange(start, end) {
+    if (!start) return '';
+    return start + (end ? '–' + end : '');
+  }
+
+  function pct(part, total) {
+    if (!total) return 0;
+    return Math.min(Math.round((part / total) * 100), 100);
+  }
+
+  function initials(name) {
+    var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '?';
+    if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+    return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+  }
+
+  function debounce(fn, wait) {
+    var timer = null;
+    return function () {
+      var args = arguments, context = this;
+      clearTimeout(timer);
+      timer = setTimeout(function () { fn.apply(context, args); }, wait || 260);
+    };
+  }
+
+  function query(params) {
+    var pairs = [];
+    Object.keys(params || {}).forEach(function (key) {
+      var value = params[key];
+      if (value === undefined || value === null || value === '') return;
+      pairs.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));
+    });
+    return pairs.length ? '?' + pairs.join('&') : '';
+  }
+
+  function labelFor(list, value) {
+    var hit = (list || []).filter(function (item) { return String(item.value || item.code) === String(value); })[0];
+    return hit ? (hit.label || hit.LabelEN || hit.code) : String(value || '').replace(/_/g, ' ').toLowerCase();
+  }
+
+  function download(filename, content, mimeType) {
+    try {
+      var blob = new Blob([content], { type: mimeType || 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(function () {
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }, 500);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function copy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    try {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(area);
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function slugify(text) {
+    return String(text || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  }
+
+  return {
+    esc: esc, attr: attr, fmtDate: fmtDate, fmtLongDate: fmtLongDate, fmtDateTime: fmtDateTime,
+    dateRange: dateRange, timeRange: timeRange, pct: pct, initials: initials, debounce: debounce,
+    query: query, labelFor: labelFor, download: download, copy: copy, slugify: slugify,
+    parseDate: parseDate
+  };
+})();
+
+var ICONS = {
+  grid: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  check: '<path d="M20 6L9 17l-5-5"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15l3-4 3 3 4-6"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 7l10 6 10-6"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  chevronLeft: '<path d="M15 18l-6-6 6-6"/>',
+  chevronRight: '<path d="M9 18l6-6-6-6"/>',
+  chevronDown: '<path d="M6 9l6 6 6-6"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14L21 3"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/>',
+  eye: '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  alert: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+  refresh: '<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/>',
+  arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  arrowLeft: '<path d="M19 12H5M11 18l-6-6 6-6"/>',
+  qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM21 14v7h-7"/>',
+  whatsapp: '<path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.2-5.5A8.4 8.4 0 1 1 21 11.5z"/><path d="M8.5 9.5c0 3 2.5 5.5 5.5 5.5.6 0 1-.4 1-1l-.2-1-1.6-.4-.7.9c-1-.5-1.8-1.3-2.3-2.3l.9-.7-.4-1.6-1-.2c-.6 0-1 .4-1 1z"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  star: '<path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/>',
+  archive: '<rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9M10 13h4"/>'
+};
+
+function icon(name, size) {
+  var path = ICONS[name] || ICONS.info;
+  return '<svg viewBox="0 0 24 24" width="' + (size || 16) + '" height="' + (size || 16) +
+    '" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
+}
+
+var UI = (function () {
+  'use strict';
+
+  var toastHost = null;
+  function ensureToastHost() {
+    if (!toastHost) {
+      toastHost = document.createElement('div');
+      toastHost.className = 'toast-stack';
+      toastHost.setAttribute('role', 'status');
+      toastHost.setAttribute('aria-live', 'polite');
+      document.body.appendChild(toastHost);
+    }
+    return toastHost;
+  }
+
+  function toast(message, type, timeout) {
+    var host = ensureToastHost();
+    var node = document.createElement('div');
+    node.className = 'toast toast--' + (type || 'info');
+    var iconName = type === 'error' ? 'alert' : (type === 'success' ? 'check' : 'info');
+    node.innerHTML = '<span class="toast__icon">' + icon(iconName, 18) + '</span>' +
+      '<div>' + U.esc(message) + '</div>' +
+      '<button class="toast__close" aria-label="' + U.attr(t('common.dismiss')) + '">' + icon('x', 14) + '</button>';
+    host.appendChild(node);
+    var remove = function () { if (node.parentNode) node.parentNode.removeChild(node); };
+    node.querySelector('.toast__close').addEventListener('click', remove);
+    setTimeout(remove, timeout || (type === 'error' ? 7000 : 4500));
+  }
+
+  function modal(options) {
+    var opts = options || {};
+    var backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML =
+      '<div class="modal ' + (opts.size ? 'modal--' + opts.size : '') + '" role="dialog" aria-modal="true" aria-label="' + U.attr(opts.title || '') + '">' +
+      '<div class="modal__head">' +
+      '<div><div class="modal__title">' + U.esc(opts.title || '') + '</div>' +
+      (opts.subtitle ? '<div class="modal__sub">' + U.esc(opts.subtitle) + '</div>' : '') + '</div>' +
+      '<button class="btn btn--ghost btn--icon modal__close" aria-label="' + U.attr(t('common.close')) + '">' + icon('x', 16) + '</button>' +
+      '</div>' +
+      '<div class="modal__body">' + (opts.body || '') + '</div>' +
+      (opts.footer ? '<div class="modal__foot">' + opts.footer + '</div>' : '') +
+      '</div>';
+    document.body.appendChild(backdrop);
+
+    function close() {
+      if (document.body.contains(backdrop)) document.body.removeChild(backdrop);
+      document.removeEventListener('keydown', onKey);
+      if (opts.onClose) opts.onClose();
+    }
+    function onKey(event) { if (event.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    backdrop.querySelector('.modal__close').addEventListener('click', close);
+    backdrop.addEventListener('mousedown', function (event) {
+      if (event.target === backdrop) close();
+    });
+    if (opts.onMount) opts.onMount(backdrop.querySelector('.modal'), close);
+    var focusable = backdrop.querySelector('input, select, textarea, button:not(.modal__close)');
+    if (focusable) setTimeout(function () { focusable.focus(); }, 60);
+    return { close: close, root: backdrop };
+  }
+
+  function confirm(options) {
+    var opts = options || {};
+    return new Promise(function (resolve) {
+      var handle = modal({
+        title: opts.title || t('common.confirm'),
+        subtitle: opts.subtitle || '',
+        size: 'narrow',
+        body: '<p style="margin:0;color:var(--ink-2);font-size:13.5px;line-height:1.6">' + U.esc(opts.message || '') + '</p>' +
+          (opts.warning ? '<div class="alert alert--warn" style="margin-top:14px">' + icon('alert', 17) + '<div>' + U.esc(opts.warning) + '</div></div>' : ''),
+        footer: '<button class="btn" data-act="cancel">' + U.esc(opts.cancelLabel || t('common.cancel')) + '</button>' +
+          '<button class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '" data-act="ok">' + U.esc(opts.confirmLabel || t('common.confirm')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-act="cancel"]').addEventListener('click', function () { close(); resolve(false); });
+          root.querySelector('[data-act="ok"]').addEventListener('click', function () { close(); resolve(true); });
+        },
+        onClose: function () { resolve(false); }
+      });
+      return handle;
+    });
+  }
+
+  function drawer(options) {
+    var opts = options || {};
+    var backdrop = document.createElement('div');
+    backdrop.className = 'drawer-backdrop';
+    var drawer = document.createElement('aside');
+    drawer.className = 'drawer';
+    drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-modal', 'true');
+    drawer.innerHTML =
+      '<div class="drawer__head"><div style="flex:1"><div class="modal__title">' + U.esc(opts.title || '') + '</div>' +
+      (opts.subtitle ? '<div class="modal__sub">' + U.esc(opts.subtitle) + '</div>' : '') + '</div>' +
+      '<button class="btn btn--ghost btn--icon" data-close aria-label="' + U.attr(t('common.close')) + '">' + icon('x', 16) + '</button></div>' +
+      '<div class="drawer__body">' + (opts.body || '') + '</div>' +
+      (opts.footer ? '<div class="drawer__foot">' + opts.footer + '</div>' : '');
+    document.body.appendChild(backdrop);
+    document.body.appendChild(drawer);
+
+    function close() {
+      if (document.body.contains(backdrop)) document.body.removeChild(backdrop);
+      if (document.body.contains(drawer)) document.body.removeChild(drawer);
+      document.removeEventListener('keydown', onKey);
+      if (opts.onClose) opts.onClose();
+    }
+    function onKey(event) { if (event.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    drawer.querySelector('[data-close]').addEventListener('click', close);
+    backdrop.addEventListener('click', close);
+    if (opts.onMount) opts.onMount(drawer, close);
+    return { close: close, root: drawer };
+  }
+
+  function skeleton(lines) {
+    var html = '';
+    for (var i = 0; i < (lines || 4); i += 1) {
+      html += '<div class="skeleton skeleton--line" style="width:' + (100 - i * 9) + '%"></div>';
+    }
+    return html;
+  }
+
+  function skeletonCards(count) {
+    var html = '<div class="grid grid--kpi">';
+    for (var i = 0; i < (count || 4); i += 1) html += '<div class="skeleton skeleton--card"></div>';
+    return html + '</div>';
+  }
+
+  function empty(title, text, actionHtml) {
+    return '<div class="empty"><div class="empty__icon">' + icon('file', 20) + '</div>' +
+      '<div class="empty__title">' + U.esc(title) + '</div>' +
+      (text ? '<div class="empty__text">' + U.esc(text) + '</div>' : '') +
+      (actionHtml || '') + '</div>';
+  }
+
+  function pager(page, pages, total, from, to, action) {
+    if (!total) return '';
+    return '<div class="row" style="padding:12px 16px;border-top:1px solid var(--line)">' +
+      '<div class="small muted">' + t('common.showing_range', { from: from, to: to, total: total }) + '</div>' +
+      '<div class="spacer"></div>' +
+      '<div class="small muted">' + t('common.page_x_of_y', { page: page, pages: pages }) + '</div>' +
+      '<button class="btn btn--sm" data-page="' + (page - 1) + '" ' + (page <= 1 ? 'disabled' : '') + '>' + icon('chevronLeft', 14) + '</button>' +
+      '<button class="btn btn--sm" data-page="' + (page + 1) + '" ' + (page >= pages ? 'disabled' : '') + '>' + icon('chevronRight', 14) + '</button>' +
+      '</div>';
+  }
+
+  function progress(value, tone) {
+    var width = Math.max(Math.min(value || 0, 100), 0);
+    return '<div class="progress"><div class="progress__bar' + (tone ? ' progress__bar--' + tone : '') + '" style="width:' + width + '%"></div></div>';
+  }
+
+  function statusBadge(kind, status) {
+    var map = {
+      event: {
+        DRAFT: ['neutral', 'status.draft'], PUBLISHED: ['info', 'status.published'],
+        ONGOING: ['ok', 'status.ongoing'], COMPLETED: ['neutral', 'status.completed'],
+        CANCELLED: ['danger', 'status.cancelled'], ARCHIVED: ['neutral', 'status.archived']
+      },
+      registration: {
+        NOT_OPEN: ['warn', 'reg.not_open'], OPEN: ['ok', 'reg.open'], FULL: ['danger', 'reg.full'],
+        CLOSED: ['neutral', 'reg.closed'], WAITLIST: ['warn', 'reg.waitlist'],
+        CONFIRMED: ['ok', 'reg.confirmed'], CANCELLED: ['danger', 'reg.cancelled_status']
+      },
+      attendance: {
+        PRESENT: ['ok', 'attendance.present'], ABSENT: ['danger', 'attendance.absent'],
+        NOT_RECORDED: ['neutral', 'attendance.not_recorded']
+      },
+      user: { ACTIVE: ['ok', 'common.yes'], INACTIVE: ['neutral', 'common.no'] }
+    };
+    var entry = (map[kind] || {})[String(status || '').toUpperCase()] || ['neutral', null];
+    var label = entry[1] ? t(entry[1]) : String(status || '').replace(/_/g, ' ').toLowerCase();
+    return '<span class="badge badge--' + entry[0] + '"><span class="badge__dot"></span>' + U.esc(label) + '</span>';
+  }
+
+  function roleLabel(role) {
+    var map = {
+      SUPER_ADMIN: 'users.role_super', PPS_ADMIN: 'users.role_pps',
+      EVENT_COORDINATOR: 'users.role_coordinator', VIEWER: 'users.role_viewer'
+    };
+    return t(map[role] || role);
+  }
+
+  function errorMessage(err) {
+    var code = String((err && err.code) || '').toLowerCase();
+    var known = {
+      forbidden: 'errors.forbidden', not_found: 'errors.not_found', validation: 'errors.validation',
+      duplicate: 'errors.duplicate', full: 'errors.full', closed: 'errors.closed',
+      not_open: 'errors.not_open', rate_limited: 'errors.rate_limited',
+      mail_quota: 'errors.mail_quota', mail_failed: 'errors.mail_failed', busy: 'errors.busy',
+      config_missing: 'errors.config_missing', network: 'errors.network',
+      last_super_admin: 'users.last_super'
+    };
+    if (known[code]) {
+      var base = t(known[code]);
+      if (code === 'validation' && err && err.message) return err.message;
+      return base;
+    }
+    return (err && err.message) || t('errors.generic');
+  }
+
+  return {
+    toast: toast, modal: modal, confirm: confirm, drawer: drawer, skeleton: skeleton,
+    skeletonCards: skeletonCards, empty: empty, pager: pager, progress: progress,
+    statusBadge: statusBadge, roleLabel: roleLabel, errorMessage: errorMessage
+  };
+})();
+</script>

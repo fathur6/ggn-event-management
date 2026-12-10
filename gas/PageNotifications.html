@@ -1,0 +1,100 @@
+<script>
+/* PageNotifications.html — email delivery health and participant messaging. */
+(function () {
+  'use strict';
+
+  var selectedEventID = '';
+
+  function render(host, ctx) {
+    selectedEventID = ctx.state.filters.notificationsEvent || '';
+    host.innerHTML = App.pageHead('notifications.title', 'notifications.lede', '') +
+      '<div class="grid grid--2">' +
+      '<section class="card"><div class="card__head"><h2>' + U.esc(t('notifications.quota')) + '</h2></div>' +
+      '<div class="card__body" id="quotaBody">' + UI.skeleton(2) + '</div></section>' +
+      '<section class="card"><div class="card__head"><h2>' + U.esc(t('notifications.resend_all')) + '</h2></div>' +
+      '<div class="card__body">' +
+      '<p class="small muted">' + U.esc(t('notifications.resend_all_hint')) + '</p>' +
+      '<label class="field"><span class="field__label">' + U.esc(t('participants.select_event')) + '</span>' +
+      '<select class="select" id="notificationEvent"><option value="">' + U.esc(t('common.loading')) + '</option></select></label>' +
+      '<button class="btn btn--primary" data-action="resend-all">' + icon('mail', 15) + ' ' + U.esc(t('notifications.resend_all')) + '</button>' +
+      '</div></section>' +
+      '</div>' +
+      '<section class="card" style="margin-top:16px"><div class="card__head"><h2>' + U.esc(t('notifications.log')) + '</h2>' +
+      '<div class="card__spacer"></div><button class="btn btn--sm" data-action="refresh">' + icon('refresh', 14) + '</button></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr>' +
+      '<th>' + U.esc(t('audit.col.when')) + '</th><th>' + U.esc(t('common.type')) + '</th>' +
+      '<th>' + U.esc(t('common.email')) + '</th><th>' + U.esc(t('common.status')) + '</th><th>' + U.esc(t('audit.col.detail')) + '</th>' +
+      '</tr></thead><tbody id="emailLogBody"><tr><td colspan="5">' + UI.skeleton(3) + '</td></tr></tbody></table></div></section>';
+
+    App.api('apiListEvents', { pageSize: 200, includeArchived: true }).then(function (data) {
+      var select = document.getElementById('notificationEvent');
+      if (!data.items.length) { select.innerHTML = '<option value="">' + U.esc(t('events.empty')) + '</option>'; }
+      else {
+        select.innerHTML = data.items.map(function (item) {
+          return '<option value="' + U.attr(item.eventID) + '"' + (item.eventID === selectedEventID ? ' selected' : '') + '>' + U.esc(item.title) + '</option>';
+        }).join('');
+        if (!selectedEventID) { selectedEventID = data.items[0].eventID; select.value = selectedEventID; }
+      }
+      loadLog();
+    });
+
+    function loadLog() {
+      App.api('apiEmailLog', { eventID: selectedEventID, limit: 40 }).then(function (data) {
+        var quota = data.quota || {};
+        document.getElementById('quotaBody').innerHTML =
+          '<div class="kpi__value" style="font-size:26px">' + (quota.remaining === null || quota.remaining === undefined ? '—' : quota.remaining) + '</div>' +
+          '<div class="kpi__meta">' + U.esc(t('notifications.quota_value', { remaining: quota.remaining === null ? '—' : quota.remaining })) + '</div>' +
+          (quota.remaining !== null && quota.remaining !== undefined && quota.remaining < 20
+            ? '<div class="alert alert--warn" style="margin-top:12px">' + icon('alert', 17) + '<div>' + U.esc(t('notifications.quota_warn')) + '</div></div>' : '');
+
+        var body = document.getElementById('emailLogBody');
+        if (!data.entries.length) { body.innerHTML = '<tr><td colspan="5">' + UI.empty(t('notifications.log_empty'), '') + '</td></tr>'; return; }
+        body.innerHTML = data.entries.map(function (entry) {
+          var tone = entry.Status === 'SENT' ? 'ok' : (entry.Status === 'QUOTA' ? 'warn' : 'danger');
+          return '<tr><td class="small nowrap">' + U.esc(U.fmtDateTime(entry.Timestamp)) + '</td>' +
+            '<td class="small">' + U.esc(entry.Template || '') + '</td>' +
+            '<td class="small">' + U.esc(entry.Recipient || '') + '</td>' +
+            '<td><span class="badge badge--' + tone + '">' + U.esc(entry.Status || '') + '</span></td>' +
+            '<td class="small muted">' + U.esc(String(entry.Error || '').slice(0, 90)) + '</td></tr>';
+        }).join('');
+      }).catch(function (err) {
+        document.getElementById('emailLogBody').innerHTML = '<tr><td colspan="5"><div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div></td></tr>';
+      });
+    }
+
+    host.addEventListener('change', function (event) {
+      if (event.target.id === 'notificationEvent') {
+        selectedEventID = event.target.value;
+        ctx.state.filters.notificationsEvent = selectedEventID;
+        loadLog();
+      }
+    });
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (!action) return;
+      var name = action.getAttribute('data-action');
+      if (name === 'refresh') { loadLog(); return; }
+      if (name === 'resend-all') {
+        UI.confirm({
+          title: t('notifications.resend_all'),
+          message: t('notifications.resend_all_hint'),
+          confirmLabel: t('notifications.resend_all')
+        }).then(function (ok) {
+          if (!ok) return;
+          action.classList.add('is-loading');
+          App.api('apiResendAll', { eventID: selectedEventID }).then(function (result) {
+            UI.toast((I18n.lang() === 'my' ? 'Dihantar: ' : 'Sent: ') + result.sent + ' · ' + (I18n.lang() === 'my' ? 'gagal: ' : 'failed: ') + result.failed, result.failed ? 'info' : 'success');
+            loadLog();
+            action.classList.remove('is-loading');
+          }, function () { action.classList.remove('is-loading'); });
+        });
+      }
+    });
+
+    loadLog();
+  }
+
+  App.register('notifications', { title: 'notifications.title', render: render });
+})();
+</script>

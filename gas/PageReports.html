@@ -1,0 +1,113 @@
+<script>
+/* PageReports.html — per-event analytics, trend and exports. */
+(function () {
+  'use strict';
+
+  var selectedEventID = '';
+
+  function stat(labelText, value, hint) {
+    return '<div class="card card--pad"><div class="kpi__label">' + U.esc(labelText) + '</div>' +
+      '<div class="kpi__value" style="font-size:23px">' + value + '</div>' +
+      (hint ? '<div class="kpi__meta">' + U.esc(hint) + '</div>' : '') + '</div>';
+  }
+
+  function barList(title, rows) {
+    return '<section class="card"><div class="card__head"><h2>' + U.esc(title) + '</h2></div><div class="card__body">' +
+      (rows.length ? '<div class="bars">' + rows.map(function (row) {
+        return '<div class="bar-row"><div class="truncate" title="' + U.attr(row.label) + '">' + U.esc(row.label) + '</div>' +
+          '<div class="bar-track"><div class="bar-fill bar-fill--accent" style="width:' + row.percent + '%"></div></div>' +
+          '<div class="bar-row__count">' + row.count + '</div></div>';
+      }).join('') + '</div>' : '<div class="small muted">' + U.esc(t('dash.distribution_empty')) + '</div>') +
+      '</div></section>';
+  }
+
+  function render(host, ctx) {
+    selectedEventID = ctx.state.filters.reportsEvent || '';
+    host.innerHTML = App.pageHead('reports.title', 'reports.lede', '') +
+      '<section class="card card--pad" style="margin-bottom:16px"><div class="row">' +
+      '<label class="field" style="margin:0;flex:1;min-width:240px"><span class="field__label">' + U.esc(t('participants.select_event')) + '</span>' +
+      '<select class="select" id="reportEvent"><option value="">' + U.esc(t('common.loading')) + '</option></select></label>' +
+      '<div class="row" style="align-items:flex-end"><button class="btn" data-action="export-summary">' + icon('download', 15) + ' ' + U.esc(t('reports.export_summary')) + '</button>' +
+      '<button class="btn" data-action="export-participants">' + icon('download', 15) + ' ' + U.esc(t('participants.export_csv')) + '</button>' +
+      '<button class="btn" data-action="print">' + icon('file', 15) + ' ' + U.esc(t('reports.print')) + '</button></div>' +
+      '</div></section>' +
+      '<div id="reportBody">' + UI.skeletonCards(3) + '</div>';
+
+    App.api('apiListEvents', { pageSize: 200, includeArchived: true }).then(function (data) {
+      var select = document.getElementById('reportEvent');
+      if (!data.items.length) { select.innerHTML = '<option value="">' + U.esc(t('events.empty')) + '</option>'; return; }
+      select.innerHTML = data.items.map(function (item) {
+        return '<option value="' + U.attr(item.eventID) + '"' + (item.eventID === selectedEventID ? ' selected' : '') + '>' + U.esc(item.title) + '</option>';
+      }).join('');
+      if (!selectedEventID) { selectedEventID = data.items[0].eventID; select.value = selectedEventID; }
+      load();
+    });
+
+    function load() {
+      App.api('apiEventReport', { eventID: selectedEventID }).then(function (report) {
+        var s = report.summary;
+        var max = Math.max.apply(null, report.trend.map(function (row) { return row.count; }).concat([1]));
+        var hostBody = document.getElementById('reportBody');
+        hostBody.innerHTML =
+          '<div class="page__head"><div class="page__head-text"><h2 style="font-size:18px">' + U.esc(report.event.title) + '</h2>' +
+          '<div class="small muted">' + U.esc(U.dateRange(report.event.startDate, report.event.endDate)) + ' · ' + U.esc(report.event.organizer || '') + '</div></div>' +
+          '<div class="page__actions">' + UI.statusBadge('event', report.event.lifecycleStatus) + '</div></div>' +
+          '<div class="grid grid--kpi">' +
+          stat(t('reports.total'), s.total) +
+          stat(t('reports.confirmed'), s.confirmed) +
+          stat(t('reports.waitlist'), s.waitlist) +
+          stat(t('reports.cancelled'), s.cancelled) +
+          stat(t('reports.capacity'), report.event.unlimitedCapacity ? t('public.unlimited') : report.event.capacity) +
+          stat(t('reports.remaining'), s.remainingSeats === null ? '—' : s.remainingSeats) +
+          stat(t('reports.registration_rate'), s.registrationRate === null ? '—' : s.registrationRate + '<small>%</small>') +
+          stat(t('reports.attendance_rate'), s.attendanceRate === null ? '—' : s.attendanceRate + '<small>%</small>', t('dash.kpi.attendance_meta', { present: s.present, marked: s.present + s.absent })) +
+          '</div>' +
+          '<div class="grid grid--2" style="margin-top:18px">' +
+          barList(t('dash.distribution'), report.distribution.category) +
+          barList(t('dash.distribution_faculty'), report.distribution.faculty) +
+          '</div>' +
+          '<section class="card" style="margin-top:18px"><div class="card__head"><h2>' + U.esc(t('reports.trend')) + '</h2></div>' +
+          '<div class="card__body">' + (report.trend.length ? '<div class="trend">' + report.trend.map(function (row) {
+            return '<div class="trend__col" title="' + U.attr(row.date + ': ' + row.count) + '">' +
+              '<div class="trend__bar" style="height:' + Math.max(Math.round((row.count / max) * 100), 4) + '%"></div>' +
+              '<div class="trend__label">' + U.esc(row.date.slice(5)) + '</div>' +
+              '<div class="trend__count">' + row.count + '</div></div>';
+          }).join('') + '</div>' : '<div class="small muted">' + U.esc(t('reports.trend_empty')) + '</div>') +
+          '</div></section>';
+      }).catch(function (err) {
+        document.getElementById('reportBody').innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+      });
+    }
+
+    host.addEventListener('change', function (event) {
+      if (event.target.id === 'reportEvent') {
+        selectedEventID = event.target.value;
+        ctx.state.filters.reportsEvent = selectedEventID;
+        load();
+      }
+    });
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (!action) return;
+      var name = action.getAttribute('data-action');
+      if (name === 'export-summary') {
+        App.api('apiExportSummary', { eventID: selectedEventID }).then(function (file) {
+          U.download(file.filename, file.content, file.mimeType);
+        });
+      } else if (name === 'export-participants') {
+        App.api('apiExportParticipants', { eventID: selectedEventID }).then(function (file) {
+          U.download(file.filename, file.content, file.mimeType);
+          UI.toast(t('participants.exported', { rows: file.rows }), 'success');
+        });
+      } else if (name === 'print') {
+        window.print();
+      }
+    });
+
+    load();
+  }
+
+  App.register('reports', { title: 'reports.title', render: render });
+})();
+</script>

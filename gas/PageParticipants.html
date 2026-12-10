@@ -1,0 +1,308 @@
+<script>
+/* PageParticipants.html — participant register, record drawer and manual entry. */
+(function () {
+  'use strict';
+
+  var filters = { page: 1, pageSize: 25, search: '', status: '', category: '', faculty: '', attendance: '', from: '', to: '' };
+  var selectedEventID = '';
+
+  function ensureEvents(ctx) {
+    if (ctx.state.caches.eventOptions) return Promise.resolve(ctx.state.caches.eventOptions);
+    return App.api('apiListEvents', { pageSize: 200, includeArchived: true }).then(function (data) {
+      ctx.state.caches.eventOptions = data.items;
+      return data.items;
+    });
+  }
+
+  function render(host, ctx) {
+    selectedEventID = (ctx.route.query || {}).event || ctx.state.filters.participantsEvent || '';
+
+    host.innerHTML = App.pageHead('participants.title', 'participants.lede', '') +
+      '<section class="card">' +
+      '<div class="toolbar">' +
+      '<label class="field" style="margin:0;min-width:230px"><span class="field__label">' + U.esc(t('participants.select_event')) + '</span>' +
+      '<select class="select" data-select="event" id="eventSelect"><option value="">' + U.esc(t('common.loading')) + '</option></select></label>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn btn--sm" data-action="export" disabled id="exportBtn">' + icon('download', 14) + ' ' + U.esc(t('participants.export_csv')) + '</button>' +
+      '<button class="btn btn--sm btn--primary" data-action="add" disabled id="addBtn">' + icon('plus', 14) + ' ' + U.esc(t('participants.add')) + '</button>' +
+      '</div>' +
+      '<div class="toolbar" id="participantFilters" style="display:none">' +
+      '<div class="toolbar__search">' + icon('search', 15) +
+      '<input class="input" type="search" placeholder="' + U.attr(t('participants.search')) + '" data-filter="search"></div>' +
+      '<select class="select" data-filter="status"><option value="">' + U.esc(t('participants.status_filter')) + '</option>' +
+      ['CONFIRMED', 'WAITLIST', 'CANCELLED'].map(function (value) { return '<option value="' + value + '">' + U.esc(t(value === 'CONFIRMED' ? 'reg.confirmed' : (value === 'WAITLIST' ? 'reg.waitlist' : 'reg.cancelled_status'))) + '</option>'; }).join('') +
+      '</select>' +
+      '<select class="select" data-filter="category"><option value="">' + U.esc(t('participants.col.category')) + '</option>' + App.optionList(ctx.state.options.categories, '') + '</select>' +
+      '<select class="select" data-filter="faculty"><option value="">' + U.esc(t('participants.col.faculty')) + '</option>' + App.optionList(ctx.state.options.faculties, '') + '</select>' +
+      '<select class="select" data-filter="attendance"><option value="">' + U.esc(t('participants.attendance_filter')) + '</option>' +
+      ['PRESENT', 'ABSENT', 'NOT_RECORDED'].map(function (value) { return '<option value="' + value + '">' + U.esc(t('attendance.' + value.toLowerCase())) + '</option>'; }).join('') + '</select>' +
+      '</div>' +
+      '<div id="participantSummary" class="row" style="padding:10px 16px;border-bottom:1px solid var(--line);display:none"></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr>' +
+      '<th>' + U.esc(t('participants.col.name')) + '</th>' +
+      '<th>' + U.esc(t('participants.col.contact')) + '</th>' +
+      '<th>' + U.esc(t('participants.col.category')) + '</th>' +
+      '<th>' + U.esc(t('participants.col.registered')) + '</th>' +
+      '<th>' + U.esc(t('participants.col.attendance')) + '</th>' +
+      '<th>' + U.esc(t('common.status')) + '</th>' +
+      '<th class="actions"></th>' +
+      '</tr></thead><tbody id="participantBody"><tr><td colspan="7">' + UI.skeleton(4) + '</td></tr></tbody></table></div>' +
+      '<div id="participantPager"></div>' +
+      '</section>';
+
+    var select = document.getElementById('eventSelect');
+
+    ensureEvents(ctx).then(function (items) {
+      if (!items.length) {
+        select.innerHTML = '<option value="">' + U.esc(t('events.empty')) + '</option>';
+        document.getElementById('participantBody').innerHTML = '<tr><td colspan="7">' + UI.empty(t('events.empty'), '') + '</td></tr>';
+        return;
+      }
+      select.innerHTML = items.map(function (item) {
+        return '<option value="' + U.attr(item.eventID) + '"' + (item.eventID === selectedEventID ? ' selected' : '') + '>' +
+          U.esc(item.title) + ' — ' + U.esc(item.startDate) + '</option>';
+      }).join('');
+      if (!selectedEventID) {
+        selectedEventID = items[0].eventID;
+        select.value = selectedEventID;
+      }
+      onEventChanged();
+    });
+
+    function onEventChanged() {
+      ctx.state.filters.participantsEvent = selectedEventID;
+      document.getElementById('participantFilters').style.display = selectedEventID ? 'flex' : 'none';
+      document.getElementById('exportBtn').disabled = !selectedEventID;
+      document.getElementById('addBtn').disabled = !selectedEventID;
+      filters.page = 1;
+      load();
+    }
+
+    function load() {
+      if (!selectedEventID) return;
+      App.api('apiListParticipants', Object.assign({ eventID: selectedEventID }, filters)).then(function (data) {
+        var body = document.getElementById('participantBody');
+        var summary = document.getElementById('participantSummary');
+        summary.style.display = 'flex';
+        summary.innerHTML = '<span class="small muted">' + U.esc(t('participants.summary', {
+          confirmed: data.summary.confirmed, waitlist: data.summary.waitlist, cancelled: data.summary.cancelled
+        })) + '</span><div class="spacer"></div><span class="small muted">' +
+          U.esc(t('attendance.summary', { present: data.summary.present, absent: data.summary.absent, notRecorded: data.summary.notRecorded })) + '</span>';
+
+        if (!data.items.length) {
+          body.innerHTML = '<tr><td colspan="7">' + UI.empty(t('participants.empty'), '') + '</td></tr>';
+          document.getElementById('participantPager').innerHTML = '';
+          return;
+        }
+        body.innerHTML = data.items.map(function (item) {
+          return '<tr data-registration="' + U.attr(item.registrationID) + '">' +
+            '<td><div class="row row--tight"><div class="avatar">' + U.esc(U.initials(item.fullName)) + '</div>' +
+            '<div><div class="table__title">' + U.esc(item.fullName) + '</div>' +
+            '<div class="table__sub mono">' + U.esc(item.referenceNo) + '</div></div></div></td>' +
+            '<td><div class="small">' + U.esc(item.email) + '</div><div class="table__sub">' + U.esc(item.phone || '') + '</div></td>' +
+            '<td><div class="small">' + U.esc(U.labelFor(ctx.state.options.categories, item.category)) + '</div>' +
+            '<div class="table__sub">' + U.esc(U.labelFor(ctx.state.options.faculties, item.faculty)) + '</div></td>' +
+            '<td class="small nowrap">' + U.esc(U.fmtDateTime(item.submittedAt)) + '</td>' +
+            '<td>' + UI.statusBadge('attendance', item.attendance) + '</td>' +
+            '<td>' + UI.statusBadge('registration', item.status) + '</td>' +
+            '<td class="actions"><button class="btn btn--xs" data-open="' + U.attr(item.registrationID) + '">' + U.esc(t('common.view')) + '</button></td>' +
+            '</tr>';
+        }).join('');
+        var from = (data.page - 1) * data.pageSize + 1;
+        var to = Math.min(data.page * data.pageSize, data.total);
+        document.getElementById('participantPager').innerHTML = UI.pager(data.page, data.pages, data.total, from, to);
+      }).catch(function (err) {
+        document.getElementById('participantBody').innerHTML = '<tr><td colspan="7"><div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div></td></tr>';
+      });
+    }
+
+    var debounced = U.debounce(function () { filters.page = 1; load(); }, 320);
+
+    host.addEventListener('input', function (event) {
+      var field = event.target.closest('[data-filter="search"]');
+      if (!field) return;
+      filters.search = field.value;
+      debounced();
+    });
+
+    host.addEventListener('change', function (event) {
+      if (event.target.id === 'eventSelect') {
+        selectedEventID = event.target.value;
+        onEventChanged();
+        return;
+      }
+      var field = event.target.closest('[data-filter]');
+      if (!field) return;
+      filters[field.getAttribute('data-filter')] = field.value;
+      filters.page = 1;
+      load();
+    });
+
+    host.addEventListener('click', function (event) {
+      var pageButton = event.target.closest('[data-page]');
+      if (pageButton) { filters.page = Number(pageButton.getAttribute('data-page')); load(); return; }
+
+      var action = event.target.closest('[data-action]');
+      if (action) {
+        var name = action.getAttribute('data-action');
+        if (name === 'export') { exportCsv(); return; }
+        if (name === 'add') { openManual(); return; }
+      }
+
+      var open = event.target.closest('[data-open]');
+      if (open) openRecord(open.getAttribute('data-open'));
+    });
+
+    function exportCsv() {
+      App.api('apiExportParticipants', { eventID: selectedEventID }).then(function (file) {
+        var ok = U.download(file.filename, file.content, file.mimeType);
+        if (ok) UI.toast(t('participants.exported', { rows: file.rows }), 'success');
+        else UI.toast(t('errors.generic'), 'error');
+      });
+    }
+
+    function openRecord(registrationID) {
+      App.api('apiListParticipants', Object.assign({ eventID: selectedEventID, page: 1, pageSize: 200 }, filters)).then(function (data) {
+        var record = data.items.filter(function (item) { return item.registrationID === registrationID; })[0];
+        if (!record) { UI.toast(t('errors.not_found'), 'error'); return; }
+        var extras = (record.extras || []).map(function (extra) {
+          return '<dt>' + U.esc(extra.label) + '</dt><dd>' + U.esc(extra.value) + '</dd>';
+        }).join('');
+
+        UI.drawer({
+          title: record.fullName,
+          subtitle: record.referenceNo,
+          body: '<div class="row" style="margin-bottom:14px">' + UI.statusBadge('registration', record.status) +
+            UI.statusBadge('attendance', record.attendance) + '</div>' +
+            '<dl class="kv">' +
+            '<dt>' + U.esc(t('common.email')) + '</dt><dd>' + U.esc(record.email) + '</dd>' +
+            '<dt>' + U.esc(t('common.phone')) + '</dt><dd>' + U.esc(record.phone || '—') + '</dd>' +
+            '<dt>' + U.esc(t('participants.col.category')) + '</dt><dd>' + U.esc(U.labelFor(ctx.state.options.categories, record.category)) + '</dd>' +
+            '<dt>' + U.esc(t('participants.col.faculty')) + '</dt><dd>' + U.esc(U.labelFor(ctx.state.options.faculties, record.faculty)) + '</dd>' +
+            '<dt>Matric / staff</dt><dd>' + U.esc(record.matricStaffNo || '—') + '</dd>' +
+            '<dt>' + U.esc(t('participants.col.registered')) + '</dt><dd>' + U.esc(U.fmtDateTime(record.submittedAt)) + '</dd>' +
+            '<dt>' + U.esc(t('common.language')) + '</dt><dd>' + U.esc(String(record.language || '').toUpperCase()) + '</dd>' +
+            '<dt>Email status</dt><dd>' + U.esc(record.emailStatus || '—') + '</dd>' +
+            (record.checkInAt ? '<dt>Check-in</dt><dd>' + U.esc(U.fmtDateTime(record.checkInAt)) + '</dd>' : '') +
+            extras +
+            '</dl>' +
+            (record.remarks ? '<div class="divider"></div><div class="field__label">' + U.esc(t('participants.extra_answers')) + '</div><p class="small" style="white-space:pre-line">' + U.esc(record.remarks) + '</p>' : ''),
+          footer: '<button class="btn" data-drawer="edit">' + U.esc(t('common.edit')) + '</button>' +
+            (record.status === 'CANCELLED'
+              ? '<button class="btn" data-drawer="restore">' + U.esc(t('participants.restore')) + '</button>'
+              : '<button class="btn btn--danger" data-drawer="cancel">' + U.esc(t('participants.cancel')) + '</button>') +
+            '<button class="btn btn--primary" data-drawer="resend">' + U.esc(t('participants.resend')) + '</button>',
+          onMount: function (root, close) {
+            root.addEventListener('click', function (event) {
+              var button = event.target.closest('[data-drawer]');
+              if (!button) return;
+              var action = button.getAttribute('data-drawer');
+              if (action === 'cancel') {
+                UI.confirm({
+                  title: t('participants.cancel'),
+                  message: t('participants.cancel_confirm', { name: record.fullName }),
+                  confirmLabel: t('participants.cancel'), danger: true
+                }).then(function (ok) {
+                  if (!ok) return;
+                  App.api('apiCancelRegistration', { registrationID: record.registrationID }).then(function () {
+                    close(); UI.toast(t('participants.cancelled_done'), 'success'); load();
+                  });
+                });
+              } else if (action === 'restore') {
+                UI.confirm({
+                  title: t('participants.restore'),
+                  message: t('participants.restore_confirm', { name: record.fullName }),
+                  confirmLabel: t('participants.restore')
+                }).then(function (ok) {
+                  if (!ok) return;
+                  App.api('apiRestoreRegistration', { registrationID: record.registrationID }).then(function () {
+                    close(); UI.toast(t('participants.restored_done'), 'success'); load();
+                  });
+                });
+              } else if (action === 'resend') {
+                button.classList.add('is-loading');
+                App.api('apiResendConfirmation', { registrationID: record.registrationID }).then(function () {
+                  close();
+                  UI.toast(t('participants.resend_done', { email: record.email }), 'success');
+                }).then(function () { button.classList.remove('is-loading'); }, function () { button.classList.remove('is-loading'); });
+              } else if (action === 'edit') {
+                close();
+                openEdit(record);
+              }
+            });
+          }
+        });
+      });
+    }
+
+    function openEdit(record) {
+      UI.modal({
+        title: t('participants.edit_title'),
+        subtitle: record.referenceNo,
+        body: '<div class="form-grid">' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.name')) + '</span><input class="input" data-p="fullName" value="' + U.attr(record.fullName) + '"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.email')) + '</span><input class="input" type="email" data-p="email" value="' + U.attr(record.email) + '"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.phone')) + '</span><input class="input" data-p="phone" value="' + U.attr(record.phone) + '"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('participants.col.category')) + '</span><select class="select" data-p="category">' + App.optionList(ctx.state.options.categories, record.category) + '</select></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('participants.col.faculty')) + '</span><select class="select" data-p="faculty">' + App.optionList(ctx.state.options.faculties, record.faculty) + '</select></label>' +
+          '<label class="field"><span class="field__label">Matric / staff</span><input class="input" data-p="matricStaffNo" value="' + U.attr(record.matricStaffNo) + '"></label>' +
+          '<label class="field field--full"><span class="field__label">' + U.esc(t('participants.extra_answers')) + '</span><textarea class="textarea" data-p="remarks" rows="3">' + U.esc(record.remarks) + '</textarea></label>' +
+          '</div>',
+        footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
+          '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-act="cancel"]').addEventListener('click', close);
+          root.querySelector('[data-act="save"]').addEventListener('click', function () {
+            var body = { registrationID: record.registrationID };
+            ['fullName', 'email', 'phone', 'category', 'faculty', 'matricStaffNo', 'remarks'].forEach(function (key) {
+              var field = root.querySelector('[data-p="' + key + '"]');
+              if (field) body[key] = field.value;
+            });
+            App.api('apiUpdateRegistration', body).then(function () {
+              close(); UI.toast(t('form.saved'), 'success'); load();
+            });
+          });
+        }
+      });
+    }
+
+    function openManual() {
+      UI.modal({
+        title: t('participants.manual_title'),
+        subtitle: t('participants.manual_hint'),
+        size: 'wide',
+        body: '<div class="form-grid">' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.name')) + ' <span class="req">*</span></span><input class="input" data-m="fullName"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.email')) + ' <span class="req">*</span></span><input class="input" type="email" data-m="email"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.phone')) + '</span><input class="input" data-m="phone"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('participants.col.category')) + '</span><select class="select" data-m="category">' + App.optionList(ctx.state.options.categories, '') + '</select></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('participants.col.faculty')) + '</span><select class="select" data-m="faculty">' + App.optionList(ctx.state.options.faculties, '') + '</select></label>' +
+          '<label class="field"><span class="field__label">Matric / staff</span><input class="input" data-m="matricStaffNo"></label>' +
+          '<label class="field field--full"><span class="field__label">' + U.esc(t('participants.extra_answers')) + '</span><textarea class="textarea" data-m="remarks" rows="2"></textarea></label>' +
+          '<label class="check field--full"><input type="checkbox" data-m="sendEmail" checked> ' + U.esc(t('participants.send_email')) + '</label>' +
+          '</div>',
+        footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
+          '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-act="cancel"]').addEventListener('click', close);
+          root.querySelector('[data-act="save"]').addEventListener('click', function () {
+            var body = { eventID: selectedEventID, language: I18n.lang() };
+            ['fullName', 'email', 'phone', 'category', 'faculty', 'matricStaffNo', 'remarks'].forEach(function (key) {
+              var field = root.querySelector('[data-m="' + key + '"]');
+              if (field) body[key] = field.value;
+            });
+            body.sendEmail = root.querySelector('[data-m="sendEmail"]').checked;
+            App.api('apiAddRegistration', body).then(function (result) {
+              close();
+              UI.toast(t('participants.resend_done', { email: body.email }), 'success');
+              load();
+            });
+          });
+        }
+      });
+    }
+  }
+
+  App.register('participants', { title: 'participants.title', render: render });
+})();
+</script>

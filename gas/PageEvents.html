@@ -1,0 +1,242 @@
+<script>
+/* PageEvents.html — event register with search, filters and row actions. */
+(function () {
+  'use strict';
+
+  var filters = { page: 1, pageSize: 20, search: '', type: '', status: '', includeArchived: false };
+
+  function row(summary, options) {
+    var tone = summary.unlimitedCapacity ? '' : (summary.utilization >= 95 ? 'danger' : (summary.utilization >= 80 ? 'warn' : ''));
+    var capacityHtml = summary.unlimitedCapacity
+      ? '<span class="small muted">' + U.esc(t('public.unlimited')) + '</span>'
+      : UI.progress(summary.utilization || 0, tone) +
+        '<div class="progress__label">' + summary.confirmed + ' / ' + summary.capacity + ' · ' + U.esc(t('dash.seats_left', { n: summary.remainingSeats })) + '</div>';
+    var archived = String(summary.storedStatus) === 'ARCHIVED';
+    return '<tr data-id="' + U.attr(summary.eventID) + '">' +
+      '<td><div class="table__title">' + U.esc(summary.title || '(untitled)') + '</div>' +
+      '<div class="table__sub">' + U.esc(summary.organizer || '') + ' · ' + U.esc(summary.type || '') + '</div></td>' +
+      '<td class="nowrap"><div>' + U.esc(U.dateRange(summary.startDate, summary.endDate)) + '</div>' +
+      '<div class="table__sub">' + U.esc(U.timeRange(summary.startTime, summary.endTime)) + ' · ' + U.esc(summary.mode || '') + '</div></td>' +
+      '<td>' + UI.statusBadge('registration', summary.registrationStatus) + '</td>' +
+      '<td style="min-width:120px">' + capacityHtml + '</td>' +
+      '<td>' + UI.statusBadge('event', summary.lifecycleStatus) + '</td>' +
+      '<td class="nowrap tiny muted">' + U.esc(U.fmtDateTime(summary.updatedAt)) + '</td>' +
+      '<td class="actions">' +
+      '<button class="btn btn--sm btn--ghost" data-action="copy-link" data-slug="' + U.attr(summary.slug) + '" title="' + U.attr(t('events.copy_link')) + '">' + icon('link', 14) + '</button>' +
+      '<button class="btn btn--sm" data-action="edit">' + icon('edit', 14) + ' ' + U.esc(t('common.edit')) + '</button>' +
+      '<button class="btn btn--sm btn--ghost" data-action="more" aria-label="More">' + icon('list', 15) + '</button>' +
+      '</td></tr>';
+  }
+
+  function render(host, ctx) {
+    var routeQuery = ctx.route.query || {};
+    if (routeQuery.type !== undefined) filters.type = routeQuery.type;
+    if (routeQuery.status !== undefined) filters.status = routeQuery.status;
+
+    host.innerHTML = App.pageHead('events.title', 'events.lede',
+      '<button class="btn btn--primary" data-action="new">' + icon('plus', 16) + ' ' + U.esc(t('events.new')) + '</button>') +
+      '<section class="card">' +
+      '<div class="toolbar">' +
+      '<div class="toolbar__search">' + icon('search', 15) +
+      '<input class="input" type="search" placeholder="' + U.attr(t('events.search')) + '" data-filter="search" value="' + U.attr(filters.search) + '"></div>' +
+      '<select class="select" data-filter="type"><option value="">' + U.esc(t('dash.filters.type')) + ': ' + U.esc(t('common.all')) + '</option>' + App.optionList(ctx.state.options.eventTypes, filters.type) + '</select>' +
+      '<select class="select" data-filter="status"><option value="">' + U.esc(t('common.status')) + ': ' + U.esc(t('common.all')) + '</option>' +
+      ['DRAFT', 'PUBLISHED', 'CANCELLED', 'ARCHIVED'].map(function (status) {
+        return '<option value="' + status + '"' + (filters.status === status ? ' selected' : '') + '>' + U.esc(t('status.' + status.toLowerCase())) + '</option>';
+      }).join('') + '</select>' +
+      '<label class="check small" style="margin-left:4px"><input type="checkbox" data-filter="includeArchived"' + (filters.includeArchived ? ' checked' : '') + '> ' + U.esc(t('events.include_archived')) + '</label>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn btn--sm" data-action="refresh">' + icon('refresh', 14) + '</button>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr>' +
+      '<th>' + U.esc(t('events.col.event')) + '</th>' +
+      '<th>' + U.esc(t('events.col.schedule')) + '</th>' +
+      '<th>' + U.esc(t('events.col.registration')) + '</th>' +
+      '<th>' + U.esc(t('events.col.capacity')) + '</th>' +
+      '<th>' + U.esc(t('events.col.status')) + '</th>' +
+      '<th>' + U.esc(t('events.col.updated')) + '</th>' +
+      '<th class="actions">' + U.esc(t('common.actions')) + '</th>' +
+      '</tr></thead><tbody id="eventsBody">' +
+      '<tr><td colspan="7">' + UI.skeleton(3) + '</td></tr>' +
+      '</tbody></table></div>' +
+      '<div id="eventsPager"></div>' +
+      '</section>';
+
+    function load() {
+      App.api('apiListEvents', {
+        page: filters.page, pageSize: filters.pageSize, search: filters.search,
+        type: filters.type, status: filters.status, includeArchived: filters.includeArchived
+      }).then(function (data) {
+        var body = document.getElementById('eventsBody');
+        if (!body) return;
+        if (!data.items.length) {
+          body.innerHTML = '<tr><td colspan="7">' + UI.empty(
+            filters.search || filters.type || filters.status ? t('events.empty_filter') : t('events.empty'),
+            '',
+            '<button class="btn btn--primary btn--sm" data-action="new">' + icon('plus', 14) + ' ' + U.esc(t('events.new')) + '</button>'
+          ) + '</td></tr>';
+          document.getElementById('eventsPager').innerHTML = '';
+          return;
+        }
+        body.innerHTML = data.items.map(function (item) { return row(item); }).join('');
+        var from = (data.page - 1) * data.pageSize + 1;
+        var to = Math.min(data.page * data.pageSize, data.total);
+        document.getElementById('eventsPager').innerHTML = UI.pager(data.page, data.pages, data.total, from, to);
+      }).catch(function (err) {
+        var body = document.getElementById('eventsBody');
+        if (body) body.innerHTML = '<tr><td colspan="7"><div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div></td></tr>';
+      });
+    }
+
+    var debounced = U.debounce(function () { filters.page = 1; load(); }, 300);
+
+    host.addEventListener('input', function (event) {
+      var field = event.target.closest('[data-filter]');
+      if (!field) return;
+      if (field.getAttribute('data-filter') === 'search') {
+        filters.search = field.value;
+        debounced();
+      }
+    });
+
+    host.addEventListener('change', function (event) {
+      var field = event.target.closest('[data-filter]');
+      if (!field) return;
+      var key = field.getAttribute('data-filter');
+      if (key === 'includeArchived') filters.includeArchived = field.checked;
+      else filters[key] = field.value;
+      filters.page = 1;
+      load();
+    });
+
+    host.addEventListener('click', function (event) {
+      var pageButton = event.target.closest('[data-page]');
+      if (pageButton) {
+        filters.page = Number(pageButton.getAttribute('data-page'));
+        load();
+        return;
+      }
+      var action = event.target.closest('[data-action]');
+      if (!action) return;
+      var name = action.getAttribute('data-action');
+      var tr = action.closest('tr[data-id]');
+      var eventID = tr ? tr.getAttribute('data-id') : '';
+
+      if (name === 'new') { ctx.navigate('/events/new'); return; }
+      if (name === 'refresh') { load(); return; }
+      if (name === 'edit') { ctx.navigate('/events/' + eventID); return; }
+      if (name === 'copy-link') {
+        var slug = action.getAttribute('data-slug');
+        U.copy(App.registrationLink(slug)).then(function (ok) {
+          UI.toast(ok ? t('common.copied') : App.registrationLink(slug), ok ? 'success' : 'info');
+        });
+        return;
+      }
+      if (name === 'more') { openMore(eventID); }
+    });
+
+    function openMore(eventID) {
+      App.api('apiGetEvent', { eventID: eventID }).then(function (detail) {
+        var e = detail.event;
+        var archived = e.lifecycleStatus === 'ARCHIVED';
+        var link = App.registrationLink(e.slug);
+        var canPublish = detail.permissions.canPublish;
+        var body =
+          '<dl class="kv">' +
+          '<dt>' + U.esc(t('events.col.event')) + '</dt><dd>' + U.esc(detail.translations.en.title || detail.translations.my.title) + '</dd>' +
+          '<dt>' + U.esc(t('form.slug')) + '</dt><dd class="mono">' + U.esc(e.slug) + '</dd>' +
+          '<dt>' + U.esc(t('common.status')) + '</dt><dd>' + UI.statusBadge('event', detail.effectiveStatus) + '</dd>' +
+          '<dt>' + U.esc(t('events.col.registration')) + '</dt><dd>' + UI.statusBadge('registration', detail.registration.status) + '</dd>' +
+          '<dt>' + U.esc(t('form.link_label')) + '</dt><dd><div class="copybox"><input class="input" readonly value="' + U.attr(link) + '">' +
+          '<button class="btn btn--sm" data-copy="' + U.attr(link) + '">' + U.esc(t('common.copy')) + '</button></div></dd>' +
+          '</dl>' +
+          '<div class="divider"></div>' +
+          '<div class="row">' +
+          '<button class="btn" data-more="preview">' + icon('external', 15) + ' ' + U.esc(t('common.preview')) + '</button>' +
+          '<button class="btn" data-more="duplicate">' + icon('copy', 15) + ' ' + U.esc(t('events.duplicate')) + '</button>' +
+          (canPublish && !archived ? '<button class="btn" data-more="status-' + (e.lifecycleStatus === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED') + '">' +
+            icon('check', 15) + ' ' + U.esc(e.lifecycleStatus === 'PUBLISHED' ? t('status.draft') : t('common.publish')) + '</button>' : '') +
+          '</div>' +
+          '<div class="row" style="margin-top:8px">' +
+          (archived
+            ? '<button class="btn" data-more="restore">' + icon('refresh', 15) + ' ' + U.esc(t('common.restore')) + '</button>'
+            : '<button class="btn btn--danger" data-more="archive">' + icon('archive', 15) + ' ' + U.esc(t('common.archive')) + '</button>') +
+          (e.lifecycleStatus === 'DRAFT' ? '<button class="btn btn--danger" data-more="delete">' + icon('trash', 15) + ' ' + U.esc(t('common.delete')) + '</button>' : '') +
+          '</div>';
+
+        UI.modal({
+          title: t('events.col.event'),
+          subtitle: e.slug,
+          body: body,
+          footer: '<button class="btn" data-more="close">' + U.esc(t('common.close')) + '</button>',
+          onMount: function (root, close) {
+            root.addEventListener('click', function (event) {
+              var copyBtn = event.target.closest('[data-copy]');
+              if (copyBtn) {
+                U.copy(copyBtn.getAttribute('data-copy')).then(function () { UI.toast(t('common.copied'), 'success'); });
+                return;
+              }
+              var btn = event.target.closest('[data-more]');
+              if (!btn) return;
+              var action = btn.getAttribute('data-more');
+              if (action === 'close') { close(); return; }
+              if (action === 'preview') { window.open(link, '_blank'); return; }
+              if (action === 'duplicate') {
+                App.api('apiDuplicateEvent', { eventID: eventID }).then(function (created) {
+                  close();
+                  UI.toast(t('form.created'), 'success');
+                  ctx.navigate('/events/' + created.event.eventID);
+                });
+                return;
+              }
+              if (action === 'archive') {
+                UI.confirm({
+                  title: t('common.archive'),
+                  message: t('events.archive_confirm', { title: detail.translations.en.title }),
+                  confirmLabel: t('common.archive'), danger: true
+                }).then(function (ok) {
+                  if (!ok) return;
+                  App.api('apiArchiveEvent', { eventID: eventID }).then(function () {
+                    close(); UI.toast(t('status.archived'), 'success'); load();
+                  });
+                });
+                return;
+              }
+              if (action === 'restore') {
+                App.api('apiRestoreEvent', { eventID: eventID }).then(function () {
+                  close(); UI.toast(t('common.restore'), 'success'); load();
+                });
+                return;
+              }
+              if (action === 'delete') {
+                UI.confirm({
+                  title: t('common.delete'),
+                  message: t('events.delete_confirm', { title: detail.translations.en.title }),
+                  warning: t('common.cannot_undo'),
+                  confirmLabel: t('common.delete'), danger: true
+                }).then(function (ok) {
+                  if (!ok) return;
+                  App.api('apiDeleteEvent', { eventID: eventID }).then(function () {
+                    close(); UI.toast(t('common.delete'), 'success'); load();
+                  });
+                });
+                return;
+              }
+              if (action.indexOf('status-') === 0) {
+                var status = action.replace('status-', '');
+                App.api('apiSetEventStatus', { eventID: eventID, status: status }).then(function () {
+                  close(); UI.toast(t('form.saved'), 'success'); load();
+                });
+              }
+            });
+          }
+        });
+      });
+    }
+
+    load();
+  }
+
+  App.register('events', { title: 'events.title', render: render });
+})();
+</script>

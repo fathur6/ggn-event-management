@@ -1,0 +1,771 @@
+<script>
+/* PageEventEditor.html — guided six-step event creation and editing. */
+(function () {
+  'use strict';
+
+  var STEPS = [
+    { key: 'general', label: 'form.step.general' },
+    { key: 'schedule', label: 'form.step.schedule' },
+    { key: 'registration', label: 'form.step.registration' },
+    { key: 'resources', label: 'form.step.resources' },
+    { key: 'visibility', label: 'form.step.visibility' },
+    { key: 'review', label: 'form.step.review' }
+  ];
+
+  function blankModel(ctx) {
+    return {
+      eventID: '',
+      slug: '',
+      type: (ctx.state.options.eventTypes[0] || {}).value || 'WORKSHOP',
+      organizer: 'Pusat Pengajian Siswazah',
+      coOrganizer: '',
+      coordinatorName: '',
+      coordinatorEmail: '',
+      contactEmail: ctx.state.session.email,
+      contactPhone: '',
+      startDate: '',
+      endDate: '',
+      startTime: '09:00',
+      endTime: '17:00',
+      mode: 'PHYSICAL',
+      onlineMeetingUrl: '',
+      meetingUrlVisibility: 'REGISTERED',
+      capacity: 50,
+      unlimitedCapacity: false,
+      registrationOpenAt: '',
+      registrationClosedAt: '',
+      eligibility: '',
+      registrationStatusOverride: 'AUTO',
+      lifecycleStatus: 'DRAFT',
+      translations: {
+        en: { title: '', summary: '', description: '', objectives: '', registrationInstructions: '', venueName: '', venueAddress: '', mapsUrl: '', itinerary: '', targetGroups: [] },
+        my: { title: '', summary: '', description: '', objectives: '', registrationInstructions: '', venueName: '', venueAddress: '', mapsUrl: '', itinerary: '', targetGroups: [] }
+      },
+      settings: {
+        DefaultLanguage: 'en',
+        ShowPoster: true,
+        ShowParticipantNames: false,
+        ShowRegistrationCount: true,
+        ShowRemainingSeats: true,
+        ShowClosingDate: true,
+        ShowMaterials: true,
+        ConfirmEmailEnabled: true,
+        AllowEmailCopy: true,
+        CalendarEnabled: true,
+        WaitingListEnabled: true,
+        AttendanceEnabled: false,
+        ConsentPublicNames: false
+      }
+    };
+  }
+
+  function fromDetail(detail) {
+    var e = detail.event;
+    return {
+      eventID: e.eventID,
+      slug: e.slug,
+      type: e.type,
+      organizer: e.organizer,
+      coOrganizer: e.coOrganizer,
+      coordinatorName: e.coordinatorName,
+      coordinatorEmail: e.coordinatorEmail,
+      contactEmail: e.contactEmail,
+      contactPhone: e.contactPhone,
+      startDate: e.startDate,
+      endDate: e.endDate,
+      startTime: e.startTime,
+      endTime: e.endTime,
+      mode: e.mode,
+      onlineMeetingUrl: e.onlineMeetingUrl,
+      meetingUrlVisibility: e.meetingUrlVisibility,
+      capacity: e.capacity,
+      unlimitedCapacity: e.unlimitedCapacity,
+      registrationOpenAt: e.registrationOpenAt,
+      registrationClosedAt: e.registrationClosedAt,
+      eligibility: e.eligibility,
+      registrationStatusOverride: e.registrationStatusOverride,
+      lifecycleStatus: e.lifecycleStatus,
+      translations: {
+        en: Object.assign({}, detail.translations.en, { targetGroups: (detail.translations.en.targetGroups || '').split(',').filter(Boolean) }),
+        my: Object.assign({}, detail.translations.my, { targetGroups: (detail.translations.my.targetGroups || '').split(',').filter(Boolean) })
+      },
+      settings: detail.settings
+    };
+  }
+
+  function payload(model) {
+    var translations = {};
+    ['en', 'my'].forEach(function (lang) {
+      var source = model.translations[lang] || {};
+      translations[lang] = {
+        title: source.title, summary: source.summary, description: source.description,
+        objectives: source.objectives, registrationInstructions: source.registrationInstructions,
+        venueName: source.venueName, venueAddress: source.venueAddress, mapsUrl: source.mapsUrl,
+        itinerary: source.itinerary,
+        targetGroups: Array.isArray(source.targetGroups) ? source.targetGroups : String(source.targetGroups || '').split(',').filter(Boolean)
+      };
+    });
+    return {
+      eventID: model.eventID || undefined,
+      slug: model.slug || undefined,
+      type: model.type,
+      organizer: model.organizer,
+      coOrganizer: model.coOrganizer,
+      coordinatorName: model.coordinatorName,
+      coordinatorEmail: model.coordinatorEmail,
+      contactEmail: model.contactEmail,
+      contactPhone: model.contactPhone,
+      startDate: model.startDate,
+      endDate: model.endDate,
+      startTime: model.startTime,
+      endTime: model.endTime,
+      mode: model.mode,
+      onlineMeetingUrl: model.onlineMeetingUrl,
+      meetingUrlVisibility: model.meetingUrlVisibility,
+      capacity: model.capacity,
+      unlimitedCapacity: model.unlimitedCapacity,
+      registrationOpenAt: model.registrationOpenAt,
+      registrationClosedAt: model.registrationClosedAt,
+      eligibility: model.eligibility,
+      registrationStatusOverride: model.registrationStatusOverride,
+      translations: translations,
+      settings: model.settings
+    };
+  }
+
+  function getPath(object, path) {
+    return path.split('.').reduce(function (acc, key) { return acc && acc[key] !== undefined ? acc[key] : ''; }, object);
+  }
+
+  function setPath(object, path, value) {
+    var keys = path.split('.');
+    var cursor = object;
+    for (var i = 0; i < keys.length - 1; i += 1) {
+      if (!cursor[keys[i]]) cursor[keys[i]] = {};
+      cursor = cursor[keys[i]];
+    }
+    cursor[keys[keys.length - 1]] = value;
+  }
+
+  function label(text, required) {
+    return '<span class="field__label">' + U.esc(text) + (required ? ' <span class="req">*</span>' : '') + '</span>';
+  }
+
+  function textField(path, text, value, options) {
+    var opts = options || {};
+    return '<label class="field' + (opts.full ? ' field--full' : '') + '">' + label(text, opts.required) +
+      (opts.textarea
+        ? '<textarea class="textarea" data-path="' + path + '" rows="' + (opts.rows || 4) + '" placeholder="' + U.attr(opts.placeholder || '') + '">' + U.esc(value) + '</textarea>'
+        : '<input class="input" data-path="' + path + '" type="' + (opts.type || 'text') + '" value="' + U.attr(value) + '" placeholder="' + U.attr(opts.placeholder || '') + '"' + (opts.min !== undefined ? ' min="' + opts.min + '"' : '') + '>') +
+      (opts.hint ? '<span class="field__hint">' + U.esc(opts.hint) + '</span>' : '') + '</label>';
+  }
+
+  function selectField(path, text, value, options, optionsHtml) {
+    return '<label class="field"><span class="field__label">' + U.esc(text) + '</span>' +
+      '<select class="select" data-path="' + path + '">' + optionsHtml + '</select></label>';
+  }
+
+  function switchField(path, text, checked, hint) {
+    return '<label class="switch"><div><div class="switch__text">' + U.esc(text) + '</div>' +
+      (hint ? '<div class="switch__hint">' + U.esc(hint) + '</div>' : '') + '</div>' +
+      '<input type="checkbox" data-path="' + path + '"' + (checked ? ' checked' : '') + '></label>';
+  }
+
+  function render(host, ctx) {
+    var eventID = (ctx.route.parts || [])[1] || '';
+    var isNew = !eventID || eventID === 'new';
+    var model = null;
+    var detail = null;
+    var stepIndex = 0;
+    var langTab = 'en';
+
+    host.innerHTML = App.pageHead(isNew ? 'form.new_event' : 'form.edit_event', '',
+      '<button class="btn" data-action="back">' + icon('arrowLeft', 15) + ' ' + U.esc(t('common.back')) + '</button>' +
+      '<button class="btn btn--primary" data-action="save">' + icon('check', 15) + ' ' + U.esc(t('common.save')) + '</button>') +
+      '<div id="editorBody"><div class="stack">' + UI.skeleton(5) + '</div></div>';
+
+    function hydrate() {
+      if (isNew) {
+        model = blankModel(ctx);
+        boot();
+        return;
+      }
+      App.api('apiGetEvent', { eventID: eventID }).then(function (data) {
+        detail = data;
+        model = fromDetail(data);
+        boot();
+      }).catch(function (err) {
+        document.getElementById('editorBody').innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+      });
+    }
+
+    function boot() {
+      renderStep();
+    }
+
+    function stepsHtml() {
+      return '<div class="wizard-steps">' + STEPS.map(function (step, index) {
+        return '<button class="wizard-step' + (index === stepIndex ? ' is-active' : '') + (index < stepIndex ? ' is-done' : '') + '" data-step="' + index + '">' +
+          '<span class="wizard-step__num">' + (index + 1) + '</span>' + U.esc(t(step.label)) + '</button>';
+      }).join('') + '</div>';
+    }
+
+    function footerHtml() {
+      return '<div class="card__foot" style="justify-content:space-between;border-top:1px solid var(--line)">' +
+        '<button class="btn" data-action="save-draft">' + U.esc(t('form.save_draft')) + '</button>' +
+        '<div class="row">' +
+        (stepIndex > 0 ? '<button class="btn" data-action="prev">' + icon('arrowLeft', 15) + ' ' + U.esc(t('common.previous')) + '</button>' : '') +
+        (stepIndex < STEPS.length - 1
+          ? '<button class="btn btn--primary" data-action="next">' + U.esc(t('common.next')) + ' ' + icon('arrowRight', 15) + '</button>'
+          : '<button class="btn btn--primary" data-action="publish">' + icon('check', 15) + ' ' + U.esc(t('form.publish_now')) + '</button>') +
+        '</div></div>';
+    }
+
+    function stepGeneral() {
+      return '<div class="stack">' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.identity')) + '</div>' +
+        '<div class="form-grid">' +
+        textField('translations.en.title', t('form.title_en'), model.translations.en.title, { required: true }) +
+        textField('translations.my.title', t('form.title_my'), model.translations.my.title) +
+        selectField('type', t('form.event_type'), model.type, null, App.optionList(ctx.state.options.eventTypes, model.type)) +
+        textField('slug', t('form.slug'), model.slug, { hint: t('form.slug_hint'), placeholder: U.slugify(model.translations.en.title) }) +
+        textField('translations.en.summary', t('form.summary_en'), model.translations.en.summary, { full: true }) +
+        textField('translations.my.summary', t('form.summary_my'), model.translations.my.summary, { full: true }) +
+        '</div></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.contact')) + '</div>' +
+        '<div class="form-grid">' +
+        textField('organizer', t('form.organizer'), model.organizer, { required: true }) +
+        textField('coOrganizer', t('form.co_organizer'), model.coOrganizer) +
+        textField('coordinatorName', t('form.coordinator'), model.coordinatorName) +
+        textField('coordinatorEmail', t('form.coordinator_email'), model.coordinatorEmail, { type: 'email' }) +
+        textField('contactEmail', t('form.contact_email'), model.contactEmail, { type: 'email', required: true }) +
+        textField('contactPhone', t('form.contact_phone'), model.contactPhone, { type: 'tel' }) +
+        '</div></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.translations')) + '</div>' +
+        '<div class="segmented" style="margin-bottom:14px"><button type="button" data-langtab="en" class="' + (langTab === 'en' ? 'is-active' : '') + '">English</button>' +
+        '<button type="button" data-langtab="my" class="' + (langTab === 'my' ? 'is-active' : '') + '">Bahasa Melayu</button></div>' +
+        langPane(langTab) + '</section></div>';
+    }
+
+    function langPane(lang) {
+      var prefix = 'translations.' + lang;
+      var suffix = lang === 'en' ? '_en' : '_my';
+      return '<div class="form-grid">' +
+        textField(prefix + '.description', t('form.description' + suffix), model.translations[lang].description, { full: true, textarea: true, rows: 6 }) +
+        textField(prefix + '.objectives', t('form.objectives' + suffix), model.translations[lang].objectives, { full: true, textarea: true, rows: 4 }) +
+        textField(prefix + '.itinerary', t('form.itinerary' + suffix), model.translations[lang].itinerary, { full: true, textarea: true, rows: 5 }) +
+        '</div>';
+    }
+
+    function stepSchedule() {
+      return '<div class="stack">' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.dates')) + '</div>' +
+        '<div class="form-grid form-grid--3">' +
+        textField('startDate', t('form.start_date'), model.startDate, { type: 'date', required: true }) +
+        textField('endDate', t('form.end_date'), model.endDate, { type: 'date', required: true }) +
+        '<div></div>' +
+        textField('startTime', t('form.start_time'), model.startTime, { type: 'time', required: true }) +
+        textField('endTime', t('form.end_time'), model.endTime, { type: 'time', required: true }) +
+        '<div></div>' +
+        '</div></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.location')) + '</div>' +
+        '<div class="form-grid">' +
+        textField('translations.en.venueName', t('form.venue_name_en'), model.translations.en.venueName) +
+        textField('translations.my.venueName', t('form.venue_name_my'), model.translations.my.venueName) +
+        textField('translations.en.venueAddress', t('form.venue_address_en'), model.translations.en.venueAddress, { textarea: true, rows: 2 }) +
+        textField('translations.my.venueAddress', t('form.venue_address_my'), model.translations.my.venueAddress, { textarea: true, rows: 2 }) +
+        textField('translations.en.mapsUrl', t('form.maps'), model.translations.en.mapsUrl, { full: true, type: 'url', placeholder: 'https://maps.google.com/…' }) +
+        '</div></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.online')) + '</div>' +
+        '<div class="form-grid">' +
+        selectField('mode', t('form.mode'), model.mode, null,
+          ['PHYSICAL', 'ONLINE', 'HYBRID'].map(function (mode) {
+            return '<option value="' + mode + '"' + (model.mode === mode ? ' selected' : '') + '>' + U.esc(mode.charAt(0) + mode.slice(1).toLowerCase()) + '</option>';
+          }).join('')) +
+        selectField('meetingUrlVisibility', t('form.meeting_visibility'), model.meetingUrlVisibility, null,
+          ['REGISTERED', 'PUBLIC', 'ADMIN'].map(function (value) {
+            return '<option value="' + value + '"' + (model.meetingUrlVisibility === value ? ' selected' : '') + '>' + U.esc(value.charAt(0) + value.slice(1).toLowerCase()) + '</option>';
+          }).join('')) +
+        textField('onlineMeetingUrl', t('form.meeting_url'), model.onlineMeetingUrl, { full: true, type: 'url', placeholder: 'https://meet.google.com/…' }) +
+        '</div></section></div>';
+    }
+
+    function stepRegistration() {
+      return '<div class="stack">' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.capacity')) + '</div>' +
+        '<div class="form-grid">' +
+        textField('capacity', t('form.capacity'), model.capacity, { type: 'number', min: 1 }) +
+        '<div style="display:flex;align-items:flex-end;padding-bottom:16px">' +
+        '<label class="check"><input type="checkbox" data-path="unlimitedCapacity"' + (model.unlimitedCapacity ? ' checked' : '') + '> ' + U.esc(t('form.unlimited')) + '</label></div>' +
+        selectField('registrationStatusOverride', t('form.override'), model.registrationStatusOverride, null,
+          [['AUTO', 'form.override_auto'], ['OPEN', 'form.override_open'], ['CLOSED', 'form.override_closed']].map(function (pair) {
+            return '<option value="' + pair[0] + '"' + (model.registrationStatusOverride === pair[0] ? ' selected' : '') + '>' + U.esc(t(pair[1])) + '</option>';
+          }).join('')) +
+        '<div></div>' +
+        '</div></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.window')) + '</div>' +
+        '<div class="form-grid">' +
+        textField('registrationOpenAt', t('form.reg_open'), model.registrationOpenAt, { type: 'datetime-local' }) +
+        textField('registrationClosedAt', t('form.reg_close'), model.registrationClosedAt, { type: 'datetime-local' }) +
+        '</div></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.eligibility')) + '</div>' +
+        textField('eligibility', t('form.eligibility'), model.eligibility, { full: true, textarea: true, rows: 3 }) +
+        textField('translations.en.registrationInstructions', t('form.instructions_en'), model.translations.en.registrationInstructions, { full: true, textarea: true, rows: 3 }) +
+        textField('translations.my.registrationInstructions', t('form.instructions_my'), model.translations.my.registrationInstructions, { full: true, textarea: true, rows: 3 }) +
+        '<div class="field field--full"><span class="field__label">' + U.esc(t('form.target_groups')) + '</span><div class="row row--tight">' +
+        (ctx.state.options.targetGroups || []).map(function (group) {
+          var checked = (model.translations.en.targetGroups || []).indexOf(group.value) !== -1;
+          return '<label class="chip"><input type="checkbox" data-group="' + U.attr(group.value) + '"' + (checked ? ' checked' : '') + ' style="accent-color:var(--primary)"> ' + U.esc(group.label) + '</label>';
+        }).join('') + '</div></div>' +
+        '</section>' +
+        '<section class="card"><div class="card__head"><div><h2>' + U.esc(t('form.section.form_builder')) + '</h2>' +
+        '<div class="card__head-sub">' + U.esc(t('form.form_intro')) + '</div></div><div class="card__spacer"></div>' +
+        '<button class="btn btn--sm" data-action="add-question"' + (model.eventID ? '' : ' disabled title="' + U.attr(t('form.save_draft')) + '"') + '>' + icon('plus', 14) + ' ' + U.esc(t('form.add_question')) + '</button></div>' +
+        '<div id="fieldsList" class="card__body">' + UI.skeleton(3) + '</div></section>' +
+        '</div>';
+    }
+
+    function stepResources() {
+      return '<div class="stack">' +
+        '<section class="card"><div class="card__head"><div><h2>' + U.esc(t('form.upload')) + '</h2>' +
+        '<div class="card__head-sub">' + U.esc(t('form.resources_intro')) + '</div></div></div>' +
+        '<div class="card__body">' +
+        (model.eventID ? uploadForm() : '<div class="alert alert--info">' + icon('info', 17) + '<div>' + U.esc(t('form.save_draft')) + '</div></div>') +
+        '</div>' +
+        '<div id="resourceList" class="card__body" style="border-top:1px solid var(--line)">' + (model.eventID ? UI.skeleton(3) : '') + '</div>' +
+        '</section></div>';
+    }
+
+    function uploadForm() {
+      return '<div class="form-grid">' +
+        '<label class="field"><span class="field__label">' + U.esc(t('form.material_title')) + ' <span class="req">*</span></span>' +
+        '<input class="input" data-upload="title" type="text"></label>' +
+        '<label class="field"><span class="field__label">' + U.esc(t('form.material_title_my')) + '</span>' +
+        '<input class="input" data-upload="titleMY" type="text"></label>' +
+        '<label class="field"><span class="field__label">' + U.esc(t('form.material_type')) + '</span>' +
+        '<select class="select" data-upload="type">' + ['POSTER', 'BANNER', 'BOOKLET', 'SLIDES', 'DOCUMENT', 'LINK'].map(function (value) {
+          return '<option value="' + value + '">' + U.esc(value.charAt(0) + value.slice(1).toLowerCase()) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label class="field"><span class="field__label">' + U.esc(t('form.visibility')) + '</span>' +
+        '<select class="select" data-upload="visibility">' +
+        '<option value="PUBLIC">' + U.esc(I18n.lang() === 'my' ? 'Awam' : 'Public') + '</option>' +
+        '<option value="REGISTERED">' + U.esc(I18n.lang() === 'my' ? 'Peserta berdaftar' : 'Registered participants') + '</option>' +
+        '<option value="ADMIN">' + U.esc(I18n.lang() === 'my' ? 'Pentadbir sahaja' : 'Administrators only') + '</option>' +
+        '</select></label>' +
+        '<label class="field field--full"><span class="field__label">' + U.esc(t('common.file')) + '</span>' +
+        '<input class="input" type="file" data-upload="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.ppt,.pptx,.docx,.xlsx,.html"></label>' +
+        '<label class="field field--full"><span class="field__label">' + U.esc(t('form.external_url')) + '</span>' +
+        '<input class="input" data-upload="externalUrl" type="url" placeholder="https://… (for a link resource, leave the file empty)"></label>' +
+        '<div class="field field--full"><button class="btn btn--primary" data-action="upload">' + icon('upload', 15) + ' ' + U.esc(t('form.upload')) + '</button></div>' +
+        '</div>';
+    }
+
+    function stepVisibility() {
+      return '<div class="stack">' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.visibility')) + '</div>' +
+        '<div class="form-grid" style="margin-bottom:6px">' +
+        selectField('settings.DefaultLanguage', t('form.default_language'), model.settings.DefaultLanguage, null,
+          '<option value="en"' + (model.settings.DefaultLanguage === 'en' ? ' selected' : '') + '>English</option>' +
+          '<option value="my"' + (model.settings.DefaultLanguage === 'my' ? ' selected' : '') + '>Bahasa Melayu</option>') +
+        '<div></div></div>' +
+        switchField('settings.ShowPoster', t('form.show_poster'), model.settings.ShowPoster) +
+        switchField('settings.ShowRegistrationCount', t('form.show_count'), model.settings.ShowRegistrationCount) +
+        switchField('settings.ShowRemainingSeats', t('form.show_seats'), model.settings.ShowRemainingSeats) +
+        switchField('settings.ShowClosingDate', t('form.show_closing'), model.settings.ShowClosingDate) +
+        switchField('settings.ShowMaterials', t('form.show_materials'), model.settings.ShowMaterials) +
+        switchField('settings.ShowParticipantNames', t('form.show_names'), model.settings.ShowParticipantNames, t('form.show_names_hint')) +
+        switchField('settings.ConsentPublicNames', t('form.consent_names'), model.settings.ConsentPublicNames) +
+        '</section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('form.section.registration')) + '</div>' +
+        switchField('settings.ConfirmEmailEnabled', t('form.confirm_email'), model.settings.ConfirmEmailEnabled) +
+        switchField('settings.AllowEmailCopy', t('form.allow_email_copy'), model.settings.AllowEmailCopy) +
+        switchField('settings.CalendarEnabled', t('form.calendar'), model.settings.CalendarEnabled) +
+        switchField('settings.WaitingListEnabled', t('form.waitlist'), model.settings.WaitingListEnabled) +
+        switchField('settings.AttendanceEnabled', t('form.attendance'), model.settings.AttendanceEnabled) +
+        '</section></div>';
+    }
+
+    function stepReview() {
+      var title = model.translations[model.settings.DefaultLanguage].title || model.translations.en.title || model.translations.my.title;
+      var link = model.eventID ? App.registrationLink(model.slug) : '';
+      var canPublish = !detail || detail.permissions.canPublish;
+      var readiness = detail ? detail.readiness : { ready: false, missing: ['save'] };
+      return '<div class="stack">' +
+        '<section class="card card--pad">' +
+        '<div class="row" style="align-items:flex-start">' +
+        '<div style="flex:1"><div class="tiny muted" style="text-transform:uppercase;letter-spacing:.08em">' + U.esc(model.type) + '</div>' +
+        '<h2 style="font-size:20px;margin:4px 0 8px">' + U.esc(title || '(untitled)') + '</h2>' +
+        '<div class="row row--tight">' + UI.statusBadge('event', detail ? detail.effectiveStatus : 'DRAFT') +
+        '<span class="chip">' + icon('calendar', 14) + ' ' + U.esc(U.dateRange(model.startDate, model.endDate)) + '</span>' +
+        '<span class="chip">' + icon('clock', 14) + ' ' + U.esc(U.timeRange(model.startTime, model.endTime)) + '</span>' +
+        '<span class="chip">' + U.esc(model.mode) + '</span></div></div></div>' +
+        '<div class="divider"></div>' +
+        (readiness.ready
+          ? '<div class="alert alert--ok">' + icon('check', 17) + '<div>' + U.esc(t('form.review_ready')) + '</div></div>'
+          : '<div class="alert alert--warn">' + icon('alert', 17) + '<div>' + U.esc(t('form.review_missing', { items: readiness.missing.join(', ') })) + '</div></div>') +
+        (model.eventID
+          ? '<div style="margin-top:16px"><div class="field__label">' + U.esc(t('form.link_label')) + '</div>' +
+            '<div class="copybox"><input class="input" readonly value="' + U.attr(link) + '">' +
+            '<button class="btn btn--sm" data-action="copy-link" data-link="' + U.attr(link) + '">' + U.esc(t('common.copy')) + '</button></div>' +
+            '<div class="row" style="margin-top:10px">' +
+            '<button class="btn btn--sm" data-action="preview">' + icon('external', 14) + ' ' + U.esc(t('form.preview_page')) + '</button>' +
+            '<button class="btn btn--sm" data-action="whatsapp">' + icon('whatsapp', 14) + ' ' + U.esc(t('form.share_whatsapp')) + '</button>' +
+            '<button class="btn btn--sm" data-action="share-email">' + icon('mail', 14) + ' ' + U.esc(t('form.share_email')) + '</button>' +
+            '<button class="btn btn--sm" data-action="qr">' + icon('qr', 14) + ' ' + U.esc(t('form.qr')) + '</button>' +
+            '</div></div>'
+          : '') +
+        '</section>' +
+        (model.eventID && detail ? '<section class="card"><div class="card__head"><h2>' + U.esc(t('form.section.form_builder')) + '</h2></div>' +
+          '<div class="card__body">' + fieldsListHtml(detail.fields) + '</div></section>' : '') +
+        (canPublish && model.eventID && (!detail || detail.effectiveStatus !== 'PUBLISHED')
+          ? '<div class="card card--pad"><div class="row"><div style="flex:1"><strong>' + U.esc(t('form.publish_now')) + '</strong>' +
+            '<div class="small muted">' + U.esc(t('form.published')) + '</div></div>' +
+            '<button class="btn btn--primary" data-action="publish">' + icon('check', 15) + ' ' + U.esc(t('form.publish_now')) + '</button></div></div>'
+          : '') +
+        '</div>';
+    }
+
+    function fieldsListHtml(fields) {
+      if (!fields || !fields.length) return UI.empty(t('common.none_yet'), '');
+      return '<div class="table-wrap"><table class="table table--compact"><thead><tr>' +
+        '<th>' + U.esc(t('form.label_en')) + '</th><th>' + U.esc(t('form.label_my')) + '</th>' +
+        '<th>' + U.esc(t('form.question_type')) + '</th><th>' + U.esc(t('common.required')) + '</th><th></th></tr></thead><tbody>' +
+        fields.map(function (field) {
+          return '<tr><td><span class="table__title">' + U.esc(field.labelEN) + '</span>' +
+            '<div class="table__sub mono">' + U.esc(field.fieldKey) + '</div></td>' +
+            '<td>' + U.esc(field.labelMY) + '</td>' +
+            '<td>' + U.esc(field.type) + '</td>' +
+            '<td>' + (field.required ? t('common.yes') : '—') + '</td>' +
+            '<td class="actions"><button class="btn btn--xs" data-edit-field="' + U.attr(field.fieldID) + '">' + U.esc(t('common.edit')) + '</button>' +
+            (['fullName', 'email', 'phone', 'category', 'faculty', 'matricStaffNo', 'remarks'].indexOf(field.fieldKey) === -1
+              ? ' <button class="btn btn--xs btn--danger" data-delete-field="' + U.attr(field.fieldID) + '">' + U.esc(t('common.delete')) + '</button>' : '') +
+            '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+
+    function renderStep() {
+      var body = document.getElementById('editorBody');
+      if (!body) return;
+      var content = '';
+      if (stepIndex === 0) content = stepGeneral();
+      else if (stepIndex === 1) content = stepSchedule();
+      else if (stepIndex === 2) content = stepRegistration();
+      else if (stepIndex === 3) content = stepResources();
+      else if (stepIndex === 4) content = stepVisibility();
+      else content = stepReview();
+
+      body.innerHTML = stepsHtml() +
+        '<div class="grid" style="grid-template-columns:minmax(0,1fr)"><div class="stack">' + content + '</div></div>' +
+        footerHtml();
+
+      if (stepIndex === 2 && model.eventID) loadFields();
+      if (stepIndex === 3 && model.eventID) loadResources();
+    }
+
+    function loadFields() {
+      App.api('apiGetEvent', { eventID: model.eventID }).then(function (data) {
+        detail = data;
+        var list = document.getElementById('fieldsList');
+        if (list) list.innerHTML = fieldsListHtml(data.fields);
+      }).catch(function () {});
+    }
+
+    function loadResources() {
+      App.api('apiListResources', { eventID: model.eventID }).then(function (resources) {
+        var hostList = document.getElementById('resourceList');
+        if (!hostList) return;
+        if (!resources.length) { hostList.innerHTML = UI.empty(t('resources.empty'), ''); return; }
+        hostList.innerHTML = resources.map(function (resource) {
+          return '<div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">' +
+            '<span class="badge badge--neutral">' + U.esc(resource.type) + '</span>' +
+            '<div style="flex:1;min-width:0"><div class="table__title truncate">' + U.esc(resource.title) + '</div>' +
+            '<div class="tiny muted">' + U.esc(resource.visibility) + (resource.fileSize ? ' · ' + Math.round(resource.fileSize / 1024) + ' KB' : '') +
+            (resource.isHtml ? ' · ' + U.esc(t('resources.html_warning')) : '') + '</div></div>' +
+            (resource.externalUrl ? '<a class="btn btn--xs" href="' + U.attr(resource.externalUrl) + '" target="_blank" rel="noopener">' + U.esc(t('common.open')) + '</a>' : '') +
+            '<button class="btn btn--xs btn--danger" data-delete-resource="' + U.attr(resource.resourceID) + '">' + U.esc(t('common.delete')) + '</button>' +
+            '</div>';
+        }).join('');
+      }).catch(function () {});
+    }
+
+    function validateStep(index) {
+      if (index === 0) {
+        if (!model.translations.en.title && !model.translations.my.title) {
+          UI.toast(t('form.no_title'), 'error');
+          return false;
+        }
+        if (!model.organizer) { UI.toast(t('form.organizer'), 'error'); return false; }
+        if (!model.contactEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(model.contactEmail)) {
+          UI.toast(t('form.contact_email'), 'error');
+          return false;
+        }
+      }
+      if (index === 1) {
+        if (!model.startDate || !model.endDate || !model.startTime || !model.endTime) {
+          UI.toast(t('errors.validation'), 'error');
+          return false;
+        }
+        if (model.mode !== 'PHYSICAL' && !model.onlineMeetingUrl) {
+          UI.toast(t('form.meeting_url'), 'error');
+          return false;
+        }
+      }
+      if (index === 2 && !model.unlimitedCapacity && !(Number(model.capacity) > 0)) {
+        UI.toast(t('form.capacity'), 'error');
+        return false;
+      }
+      return true;
+    }
+
+    function save(options) {
+      var opts = options || {};
+      var button = host.querySelector('[data-action="' + (opts.source || 'save') + '"]');
+      if (button) button.classList.add('is-loading');
+      return App.api('apiSaveEvent', payload(model), { silent: true }).then(function (data) {
+        detail = data;
+        model = fromDetail(data);
+        if (!opts.quiet) UI.toast(isNew ? t('form.created') : t('form.saved'), 'success');
+        isNew = false;
+        if (!window.location.hash.endsWith('/' + data.event.eventID)) {
+          window.history.replaceState(null, '', '#/events/' + data.event.eventID);
+          ctx.route.parts = ['events', data.event.eventID];
+        }
+        return data;
+      }).catch(function (err) {
+        UI.toast(UI.errorMessage(err), 'error');
+        throw err;
+      }).then(function (data) {
+        if (button) button.classList.remove('is-loading');
+        return data;
+      }, function (err) {
+        if (button) button.classList.remove('is-loading');
+        throw err;
+      });
+    }
+
+    host.addEventListener('input', function (event) {
+      var target = event.target.closest('[data-path]');
+      if (!target) return;
+      var path = target.getAttribute('data-path');
+      var value = target.type === 'checkbox' ? target.checked : target.value;
+      if (target.type === 'number') value = target.value === '' ? '' : Number(target.value);
+      setPath(model, path, value);
+    });
+
+    host.addEventListener('change', function (event) {
+      var target = event.target.closest('[data-path]');
+      if (target && target.type === 'checkbox') setPath(model, target.getAttribute('data-path'), target.checked);
+      var group = event.target.closest('[data-group]');
+      if (group) {
+        var code = group.getAttribute('data-group');
+        var list = model.translations.en.targetGroups || [];
+        if (group.checked) { if (list.indexOf(code) === -1) list.push(code); }
+        else list = list.filter(function (item) { return item !== code; });
+        model.translations.en.targetGroups = list;
+      }
+      if (target && target.type === 'file') return;
+    });
+
+    host.addEventListener('click', function (event) {
+      var langTabBtn = event.target.closest('[data-langtab]');
+      if (langTabBtn) {
+        langTab = langTabBtn.getAttribute('data-langtab');
+        renderStep();
+        return;
+      }
+
+      var stepBtn = event.target.closest('[data-step]');
+      if (stepBtn) {
+        var next = Number(stepBtn.getAttribute('data-step'));
+        if (next > stepIndex && !validateStep(stepIndex)) return;
+        stepIndex = next;
+        renderStep();
+        return;
+      }
+
+      var action = event.target.closest('[data-action]');
+      if (!action) {
+        var editField = event.target.closest('[data-edit-field]');
+        if (editField) { openFieldModal(editField.getAttribute('data-edit-field')); return; }
+        var deleteField = event.target.closest('[data-delete-field]');
+        if (deleteField) {
+          UI.confirm({ title: t('common.delete'), message: t('common.cannot_undo'), danger: true, confirmLabel: t('common.delete') })
+            .then(function (ok) {
+              if (!ok) return;
+              App.api('apiDeleteField', { eventID: model.eventID, fieldID: deleteField.getAttribute('data-delete-field') }).then(function () {
+                UI.toast(t('form.saved'), 'success');
+                loadFields();
+              });
+            });
+          return;
+        }
+        var deleteResource = event.target.closest('[data-delete-resource]');
+        if (deleteResource) {
+          UI.confirm({ title: t('common.delete'), message: t('common.cannot_undo'), danger: true, confirmLabel: t('common.delete') })
+            .then(function (ok) {
+              if (!ok) return;
+              App.api('apiDeleteResource', { resourceID: deleteResource.getAttribute('data-delete-resource') }).then(function () {
+                UI.toast(t('resources.deleted'), 'success');
+                loadResources();
+              });
+            });
+          return;
+        }
+        return;
+      }
+
+      var name = action.getAttribute('data-action');
+      if (name === 'back') { ctx.navigate('/events'); return; }
+      if (name === 'prev') { stepIndex = Math.max(stepIndex - 1, 0); renderStep(); return; }
+      if (name === 'next') {
+        if (!validateStep(stepIndex)) return;
+        stepIndex = Math.min(stepIndex + 1, STEPS.length - 1);
+        renderStep();
+        return;
+      }
+      if (name === 'save' || name === 'save-draft') {
+        save({ source: name }).then(function () { UI.toast(t('form.step_saved'), 'success'); }).catch(function () {});
+        return;
+      }
+      if (name === 'publish') {
+        save({ quiet: true, source: 'publish' }).then(function (data) {
+          return App.api('apiPublishEvent', { eventID: data.event.eventID }).then(function () {
+            UI.toast(t('form.published'), 'success');
+            stepIndex = STEPS.length - 1;
+            renderStep();
+          });
+        }).catch(function () {});
+        return;
+      }
+      if (name === 'copy-link') {
+        U.copy(action.getAttribute('data-link')).then(function (ok) { UI.toast(ok ? t('common.copied') : t('errors.generic'), ok ? 'success' : 'error'); });
+        return;
+      }
+      if (name === 'preview') { window.open(App.registrationLink(model.slug) + '&preview=1', '_blank'); return; }
+      if (name === 'whatsapp') {
+        window.open('https://wa.me/?text=' + encodeURIComponent(model.translations.en.title + ' — ' + App.registrationLink(model.slug)), '_blank');
+        return;
+      }
+      if (name === 'share-email') {
+        var subject = model.translations.en.title;
+        var body = t('public.register') + ': ' + App.registrationLink(model.slug);
+        window.location.href = 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+        return;
+      }
+      if (name === 'qr') { showQr(); return; }
+      if (name === 'add-question') { openFieldModal(''); return; }
+      if (name === 'upload') { doUpload(); return; }
+    });
+
+    function showQr() {
+      var link = App.registrationLink(model.slug);
+      var src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(link);
+      UI.modal({
+        title: t('form.qr'),
+        subtitle: model.translations.en.title,
+        size: 'narrow',
+        body: '<div class="center"><img class="qr" style="margin:0 auto" src="' + U.attr(src) + '" alt="QR code" ' +
+          'onerror="this.style.display=\'none\';this.parentNode.insertAdjacentHTML(\'beforeend\',\'<div class=&quot;small muted&quot;>' + U.esc(t('errors.network')) + '</div>\')">' +
+          '<p class="small muted" style="margin-top:10px">' + U.esc(link) + '</p></div>',
+        footer: '<button class="btn btn--primary" data-action="close">' + U.esc(t('common.close')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-action="close"]').addEventListener('click', close);
+        }
+      });
+    }
+
+    function openFieldModal(fieldID) {
+      App.api('apiGetEvent', { eventID: model.eventID }).then(function (data) {
+        var existing = (data.fields || []).filter(function (field) { return field.fieldID === fieldID; })[0];
+        var field = existing || {
+          fieldID: '', fieldKey: '', labelEN: '', labelMY: '', type: 'TEXT', required: false,
+          options: [], helpEN: '', helpMY: '', placeholderEN: '', placeholderMY: '', order: (data.fields || []).length + 1, active: true
+        };
+        var isCore = ['fullName', 'email', 'phone', 'category', 'faculty', 'matricStaffNo', 'remarks'].indexOf(field.fieldKey) !== -1;
+        UI.modal({
+          title: existing ? t('common.edit') : t('form.add_question'),
+          size: 'wide',
+          body: '<div class="form-grid">' +
+            '<label class="field"><span class="field__label">' + U.esc(t('form.label_en')) + ' <span class="req">*</span></span>' +
+            '<input class="input" data-f="labelEN" value="' + U.attr(field.labelEN) + '"></label>' +
+            '<label class="field"><span class="field__label">' + U.esc(t('form.label_my')) + '</span>' +
+            '<input class="input" data-f="labelMY" value="' + U.attr(field.labelMY) + '"></label>' +
+            '<label class="field"><span class="field__label">' + U.esc(t('form.question_type')) + '</span>' +
+            '<select class="select" data-f="type"' + (isCore ? ' disabled' : '') + '>' +
+            ['TEXT', 'TEXTAREA', 'EMAIL', 'PHONE', 'NUMBER', 'SELECT', 'RADIO', 'CHECKBOX', 'DATE'].map(function (type) {
+              return '<option value="' + type + '"' + (field.type === type ? ' selected' : '') + '>' + U.esc(type) + '</option>';
+            }).join('') + '</select></label>' +
+            '<label class="field"><span class="field__label">' + U.esc(t('form.order')) + '</span>' +
+            '<input class="input" type="number" min="0" data-f="order" value="' + field.order + '"></label>' +
+            (isCore ? '' : '<label class="field field--full"><span class="field__label">' + U.esc(t('form.options')) + '</span>' +
+              '<textarea class="textarea" data-f="options" rows="3">' + U.esc((field.options || []).join('\n')) + '</textarea></label>') +
+            '<label class="field field--full"><span class="field__label">' + U.esc(t('form.help_text')) + '</span>' +
+            '<input class="input" data-f="helpEN" value="' + U.attr(field.helpEN) + '"></label>' +
+            '<div class="field field--full"><label class="check"><input type="checkbox" data-f="required"' + (field.required ? ' checked' : '') + '> ' + U.esc(t('form.required')) + '</label>' +
+            '<label class="check" style="margin-top:8px"><input type="checkbox" data-f="active"' + (field.active ? ' checked' : '') + '> ' + U.esc(t('form.active')) + '</label></div>' +
+            '</div>',
+          footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
+            '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
+          onMount: function (root, close) {
+            root.querySelector('[data-act="cancel"]').addEventListener('click', close);
+            root.querySelector('[data-act="save"]').addEventListener('click', function () {
+              var body = {
+                eventID: model.eventID,
+                fieldID: field.fieldID || undefined,
+                fieldKey: field.fieldKey || undefined,
+                labelEN: root.querySelector('[data-f="labelEN"]').value,
+                labelMY: root.querySelector('[data-f="labelMY"]').value || root.querySelector('[data-f="labelEN"]').value,
+                type: root.querySelector('[data-f="type"]').value,
+                required: root.querySelector('[data-f="required"]').checked,
+                active: root.querySelector('[data-f="active"]').checked,
+                order: Number(root.querySelector('[data-f="order"]').value),
+                helpEN: root.querySelector('[data-f="helpEN"]').value,
+                options: (function () {
+                  var area = root.querySelector('[data-f="options"]');
+                  return area ? area.value.split('\n').map(function (item) { return item.trim(); }).filter(Boolean) : [];
+                })()
+              };
+              App.api('apiSaveField', body).then(function () {
+                close();
+                UI.toast(t('form.saved'), 'success');
+                loadFields();
+              });
+            });
+          }
+        });
+      });
+    }
+
+    function doUpload() {
+      var fileInput = host.querySelector('[data-upload="file"]');
+      var title = host.querySelector('[data-upload="title"]').value;
+      if (!title) { UI.toast(t('form.material_title'), 'error'); return; }
+      var payload = {
+        eventID: model.eventID,
+        title: title,
+        titleMY: host.querySelector('[data-upload="titleMY"]').value,
+        type: host.querySelector('[data-upload="type"]').value,
+        visibility: host.querySelector('[data-upload="visibility"]').value,
+        externalUrl: host.querySelector('[data-upload="externalUrl"]').value
+      };
+      var button = host.querySelector('[data-action="upload"]');
+      if (button) button.classList.add('is-loading');
+      GAS.upload('apiUploadResource', payload, fileInput).then(function (saved) {
+        if (saved.linkSharingBlocked) UI.toast(t('resources.link_blocked'), 'error', 9000);
+        else UI.toast(t('resources.uploaded'), 'success');
+        var titleField = host.querySelector('[data-upload="title"]');
+        if (titleField) titleField.value = '';
+        loadResources();
+      }).catch(function (err) {
+        UI.toast(UI.errorMessage(err), 'error');
+      }).then(function () {
+        if (button) button.classList.remove('is-loading');
+      });
+    }
+
+    hydrate();
+  }
+
+  App.register('events.detail', { title: 'form.edit_event', render: render });
+})();
+</script>

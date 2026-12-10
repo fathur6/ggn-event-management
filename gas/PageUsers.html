@@ -1,0 +1,192 @@
+<script>
+/* PageUsers.html — accounts, roles and event assignments. */
+(function () {
+  'use strict';
+
+  var tab = 'users';
+  var data = null;
+
+  function render(host, ctx) {
+    host.innerHTML = App.pageHead('users.title', 'users.lede',
+      '<button class="btn btn--primary" data-action="add">' + icon('plus', 16) + ' ' + U.esc(t('users.add')) + '</button>') +
+      '<div class="tabs" style="margin-bottom:16px">' +
+      '<button class="tab' + (tab === 'users' ? ' is-active' : '') + '" data-tab="users">' + U.esc(t('users.col.user')) + '</button>' +
+      '<button class="tab' + (tab === 'roles' ? ' is-active' : '') + '" data-tab="roles">' + U.esc(t('users.roles_tab')) + '</button>' +
+      '<button class="tab' + (tab === 'assignments' ? ' is-active' : '') + '" data-tab="assignments">' + U.esc(t('users.assignments_tab')) + '</button>' +
+      '</div>' +
+      '<div id="usersBody">' + UI.skeleton(4) + '</div>';
+
+    function load() {
+      App.api('apiListUsers').then(function (result) {
+        data = result;
+        draw();
+      }).catch(function (err) {
+        document.getElementById('usersBody').innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+      });
+    }
+
+    function draw() {
+      var hostBody = document.getElementById('usersBody');
+      if (tab === 'users') hostBody.innerHTML = usersTable(ctx);
+      else if (tab === 'roles') hostBody.innerHTML = rolesPanel(ctx);
+      else hostBody.innerHTML = assignmentsPanel();
+    }
+
+    function usersTable(ctxLocal) {
+      var rows = data.users.map(function (user) {
+        return '<tr data-user="' + U.attr(user.userID) + '">' +
+          '<td><div class="row row--tight"><div class="avatar">' + U.esc(U.initials(user.fullName)) + '</div>' +
+          '<div><div class="table__title">' + U.esc(user.fullName) + (user.isSelf ? ' <span class="badge badge--accent">' + U.esc(t('users.self')) + '</span>' : '') + '</div>' +
+          '<div class="table__sub">' + U.esc(user.email) + '</div></div></div></td>' +
+          '<td>' + U.esc(UI.roleLabel(user.role)) + '<div class="table__sub">' + U.esc(user.faculty || '') + '</div></td>' +
+          '<td>' + UI.statusBadge('user', user.status) + '</td>' +
+          '<td class="small nowrap">' + U.esc(user.lastLogin ? U.fmtDateTime(user.lastLogin) : '—') + '</td>' +
+          '<td class="actions"><button class="btn btn--xs" data-edit="' + U.attr(user.userID) + '">' + U.esc(t('common.edit')) + '</button> ' +
+          (user.isSelf ? '' : '<button class="btn btn--xs ' + (user.status === 'ACTIVE' ? 'btn--danger' : '') + '" data-toggle="' + U.attr(user.userID) + '">' +
+            U.esc(user.status === 'ACTIVE' ? t('users.deactivate') : t('users.activate')) + '</button>') +
+          '</td></tr>';
+      }).join('');
+
+      return '<section class="card"><div class="table-wrap"><table class="table"><thead><tr>' +
+        '<th>' + U.esc(t('users.col.user')) + '</th><th>' + U.esc(t('users.col.role')) + '</th>' +
+        '<th>' + U.esc(t('users.col.status')) + '</th><th>' + U.esc(t('users.col.last_login')) + '</th><th></th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<div class="card__body"><div class="alert alert--info">' + icon('info', 17) + '<div>' +
+        U.esc(t('users.domain_hint', { domain: 'unisza.edu.my' })) + '</div></div></div></section>';
+    }
+
+    function rolesPanel(ctxLocal) {
+      var grouped = {};
+      (data.permissionCatalog || []).forEach(function (permission) {
+        if (!grouped[permission.category]) grouped[permission.category] = [];
+        grouped[permission.category].push(permission);
+      });
+      return '<div class="stack">' + data.roles.map(function (role) {
+        return '<section class="card"><div class="card__head"><div><h2>' + U.esc(I18n.lang() === 'my' ? role.nameMY : role.nameEN) + '</h2>' +
+          '<div class="card__head-sub mono">' + U.esc(role.roleKey) + '</div></div><div class="card__spacer"></div>' +
+          '<span class="badge badge--neutral">' + role.permissions.length + ' / ' + data.permissionCatalog.length + '</span></div>' +
+          '<div class="card__body"><div class="grid grid--3">' + Object.keys(grouped).map(function (category) {
+            return '<div><div class="fieldset__legend" style="margin-bottom:8px">' + U.esc(category) + '</div>' +
+              grouped[category].map(function (permission) {
+                var checked = role.permissions.indexOf(permission.key) !== -1;
+                return '<label class="check" style="margin-bottom:6px"><input type="checkbox" data-role="' + U.attr(role.roleKey) + '" data-permission="' + U.attr(permission.key) + '"' +
+                  (checked ? ' checked' : '') + (role.roleKey === 'SUPER_ADMIN' ? ' disabled' : '') + '> ' +
+                  '<span class="small">' + U.esc(I18n.lang() === 'my' ? permission.nameMY : permission.nameEN) + '</span></label>';
+              }).join('') + '</div>';
+          }).join('') + '</div>' +
+          (role.roleKey === 'SUPER_ADMIN' ? '' : '<div style="margin-top:14px"><button class="btn btn--sm btn--primary" data-save-role="' + U.attr(role.roleKey) + '">' + U.esc(t('common.save')) + '</button></div>') +
+          '</div></section>';
+      }).join('') + '<p class="small muted">' + U.esc(t('users.permissions_hint')) + '</p></div>';
+    }
+
+    function assignmentsPanel() {
+      if (!data.assignments.length) return UI.empty(t('common.none_yet'), '');
+      return '<section class="card"><div class="table-wrap"><table class="table"><thead><tr>' +
+        '<th>' + U.esc(t('users.col.user')) + '</th><th>' + U.esc(t('events.col.event')) + '</th><th>' + U.esc(t('common.date')) + '</th><th></th>' +
+        '</tr></thead><tbody>' + data.assignments.map(function (assignment) {
+          var user = data.users.filter(function (item) { return item.userID === assignment.userID; })[0] || {};
+          return '<tr><td><div class="table__title">' + U.esc(user.fullName || assignment.userID) + '</div>' +
+            '<div class="table__sub">' + U.esc(user.email || '') + '</div></td>' +
+            '<td class="small">' + U.esc(assignment.eventTitle) + '</td>' +
+            '<td class="small nowrap">' + U.esc(U.fmtDateTime(assignment.assignedAt)) + '</td>' +
+            '<td class="actions"><button class="btn btn--xs btn--danger" data-remove-assignment="' + U.attr(assignment.assignmentID) + '">' + U.esc(t('common.delete')) + '</button></td></tr>';
+        }).join('') + '</tbody></table></div></section>';
+    }
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (action && action.getAttribute('data-action') === 'add') { openUser(''); return; }
+
+      var tabButton = event.target.closest('[data-tab]');
+      if (tabButton) { tab = tabButton.getAttribute('data-tab'); ctx.refresh(); return; }
+
+      var edit = event.target.closest('[data-edit]');
+      if (edit) { openUser(edit.getAttribute('data-edit')); return; }
+
+      var toggle = event.target.closest('[data-toggle]');
+      if (toggle) {
+        var user = data.users.filter(function (item) { return item.userID === toggle.getAttribute('data-toggle'); })[0];
+        var nextStatus = user.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+        UI.confirm({
+          title: nextStatus === 'INACTIVE' ? t('users.deactivate') : t('users.activate'),
+          message: nextStatus === 'INACTIVE' ? t('users.deactivate_confirm', { name: user.fullName }) : user.fullName,
+          danger: nextStatus === 'INACTIVE'
+        }).then(function (ok) {
+          if (!ok) return;
+          App.api('apiSetUserStatus', { userID: user.userID, status: nextStatus }).then(function () {
+            UI.toast(t('form.saved'), 'success');
+            load();
+          });
+        });
+        return;
+      }
+
+      var saveRole = event.target.closest('[data-save-role]');
+      if (saveRole) {
+        var roleKey = saveRole.getAttribute('data-save-role');
+        var permissions = Array.prototype.slice.call(
+          document.querySelectorAll('[data-role="' + roleKey + '"]:checked')
+        ).map(function (input) { return input.getAttribute('data-permission'); });
+        App.api('apiSaveRolePermissions', { roleKey: roleKey, permissions: permissions }).then(function () {
+          UI.toast(t('users.saved'), 'success');
+          load();
+        });
+        return;
+      }
+
+      var removeAssignment = event.target.closest('[data-remove-assignment]');
+      if (removeAssignment) {
+        UI.confirm({ title: t('common.delete'), message: t('common.cannot_undo'), danger: true, confirmLabel: t('common.delete') })
+          .then(function (ok) {
+            if (!ok) return;
+            App.api('apiRemoveAssignment', { assignmentID: removeAssignment.getAttribute('data-remove-assignment') }).then(function () {
+              UI.toast(t('form.saved'), 'success');
+              load();
+            });
+          });
+      }
+    });
+
+    function openUser(userID) {
+      var user = data.users.filter(function (item) { return item.userID === userID; })[0] || {
+        userID: '', fullName: '', email: '', role: 'VIEWER', faculty: '', phone: '', status: 'ACTIVE'
+      };
+      UI.modal({
+        title: userID ? t('users.edit') : t('users.add'),
+        body: '<div class="form-grid">' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.name')) + ' <span class="req">*</span></span><input class="input" data-u="fullName" value="' + U.attr(user.fullName) + '"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.email')) + ' <span class="req">*</span></span><input class="input" type="email" data-u="email" value="' + U.attr(user.email) + '"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('users.col.role')) + '</span><select class="select" data-u="role">' +
+          (data.assignableRoles.length ? data.assignableRoles : ['VIEWER']).map(function (role) {
+            return '<option value="' + role + '"' + (user.role === role ? ' selected' : '') + '>' + U.esc(UI.roleLabel(role)) + '</option>';
+          }).join('') + '</select></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('participants.col.faculty')) + '</span><select class="select" data-u="faculty">' +
+          '<option value="">—</option>' + App.optionList(ctx.state.options.faculties, user.faculty) + '</select></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.phone')) + '</span><input class="input" data-u="phone" value="' + U.attr(user.phone) + '"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.status')) + '</span><select class="select" data-u="status">' +
+          '<option value="ACTIVE"' + (user.status === 'ACTIVE' ? ' selected' : '') + '>' + U.esc(t('common.yes')) + '</option>' +
+          '<option value="INACTIVE"' + (user.status === 'INACTIVE' ? ' selected' : '') + '>' + U.esc(t('common.no')) + '</option></select></label>' +
+          '</div>',
+        footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
+          '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-act="cancel"]').addEventListener('click', close);
+          root.querySelector('[data-act="save"]').addEventListener('click', function () {
+            var body = { userID: userID || undefined };
+            ['fullName', 'email', 'role', 'faculty', 'phone', 'status'].forEach(function (key) {
+              body[key] = root.querySelector('[data-u="' + key + '"]').value;
+            });
+            App.api('apiSaveUser', body).then(function () {
+              close(); UI.toast(t('form.saved'), 'success'); load();
+            });
+          });
+        }
+      });
+    }
+
+    load();
+  }
+
+  App.register('users', { title: 'users.title', render: render });
+})();
+</script>

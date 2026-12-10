@@ -1,0 +1,112 @@
+<script>
+/* PageCalendar.html — month grid plus a day detail list. */
+(function () {
+  'use strict';
+
+  var cursor = new Date();
+  var selectedDay = null;
+
+  function startOfMonth(date) { return new Date(date.getFullYear(), date.getMonth(), 1); }
+
+  function render(host, ctx) {
+    host.innerHTML = App.pageHead('calendar.title', 'calendar.lede', '') +
+      '<section class="card">' +
+      '<div class="card__head">' +
+      '<button class="btn btn--sm" data-action="prev">' + icon('chevronLeft', 14) + '</button>' +
+      '<h2 id="monthLabel" style="min-width:180px;text-align:center"></h2>' +
+      '<button class="btn btn--sm" data-action="next">' + icon('chevronRight', 14) + '</button>' +
+      '<div class="card__spacer"></div>' +
+      '<button class="btn btn--sm" data-action="today">' + U.esc(t('common.today')) + '</button>' +
+      '</div>' +
+      '<div class="card__body" id="calendarBody">' + UI.skeleton(6) + '</div>' +
+      '<div class="card__body" id="dayDetail" style="border-top:1px solid var(--line)"></div>' +
+      '</section>';
+
+    function load() {
+      App.api('apiListEvents', { pageSize: 200, includeArchived: false }).then(function (data) {
+        draw(data.items);
+      }).catch(function (err) {
+        document.getElementById('calendarBody').innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+      });
+    }
+
+    function draw(events) {
+      var labels = t('calendar.weekdays').split(',');
+      var first = startOfMonth(cursor);
+      var year = first.getFullYear();
+      var month = first.getMonth();
+      var locale = I18n.lang() === 'my' ? 'ms-MY' : 'en-MY';
+      document.getElementById('monthLabel').textContent = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(first);
+
+      var startOffset = (first.getDay() + 6) % 7; // Monday-first grid
+      var daysInMonth = new Date(year, month + 1, 0).getDate();
+      var byDay = {};
+      events.forEach(function (event) {
+        var start = event.startDate;
+        var end = event.endDate || start;
+        var day = new Date(start + 'T00:00:00');
+        var last = new Date(end + 'T00:00:00');
+        while (day <= last) {
+          var key = day.getFullYear() + '-' + String(day.getMonth() + 1).padStart(2, '0') + '-' + String(day.getDate()).padStart(2, '0');
+          if (!byDay[key]) byDay[key] = [];
+          byDay[key].push(event);
+          day = new Date(day.getTime() + 86400000);
+        }
+      });
+
+      var cells = [];
+      for (var i = 0; i < startOffset; i += 1) cells.push('<div class="cal-cell" style="opacity:.35"></div>');
+      for (var d = 1; d <= daysInMonth; d += 1) {
+        var key = year + '-' + String(month + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+        var list = byDay[key] || [];
+        var isToday = key === new Date().toISOString().slice(0, 10);
+        cells.push('<button class="cal-cell' + (list.length ? ' has-events' : '') + (selectedDay === key ? ' is-selected' : '') + '" data-day="' + key + '">' +
+          '<span class="cal-day' + (isToday ? ' is-today' : '') + '">' + d + '</span>' +
+          list.slice(0, 3).map(function (event) {
+            return '<span class="cal-event" title="' + U.attr(event.title) + '">' + U.esc(event.title) + '</span>';
+          }).join('') +
+          (list.length > 3 ? '<span class="cal-more">+' + (list.length - 3) + '</span>' : '') +
+          '</button>');
+      }
+      document.getElementById('calendarBody').innerHTML =
+        '<div class="cal-head">' + labels.map(function (label) { return '<div>' + U.esc(label) + '</div>'; }).join('') + '</div>' +
+        '<div class="cal-grid">' + cells.join('') + '</div>';
+
+      drawDay(byDay[selectedDay] || []);
+    }
+
+    function drawDay(list) {
+      var hostDay = document.getElementById('dayDetail');
+      if (!selectedDay) { hostDay.innerHTML = ''; return; }
+      if (!list.length) { hostDay.innerHTML = '<div class="empty" style="padding:20px">' + U.esc(t('calendar.empty_day')) + '</div>'; return; }
+      hostDay.innerHTML = '<h3 style="margin-bottom:10px">' + U.esc(U.fmtLongDate(selectedDay)) + '</h3>' +
+        list.map(function (event) {
+          return '<a class="row" href="#/events/' + U.attr(event.eventID) + '" style="padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit">' +
+            '<div style="flex:1"><div class="table__title">' + U.esc(event.title) + '</div>' +
+            '<div class="tiny muted">' + U.esc(U.timeRange(event.startTime, event.endTime)) + ' · ' + U.esc(event.organizer || '') + '</div></div>' +
+            UI.statusBadge('registration', event.registrationStatus) + '</a>';
+        }).join('');
+    }
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (action) {
+        var name = action.getAttribute('data-action');
+        if (name === 'prev') { cursor = new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1); load(); }
+        else if (name === 'next') { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1); load(); }
+        else if (name === 'today') { cursor = new Date(); selectedDay = new Date().toISOString().slice(0, 10); load(); }
+        return;
+      }
+      var cell = event.target.closest('[data-day]');
+      if (cell) {
+        selectedDay = cell.getAttribute('data-day');
+        load();
+      }
+    });
+
+    load();
+  }
+
+  App.register('calendar', { title: 'calendar.title', render: render });
+})();
+</script>

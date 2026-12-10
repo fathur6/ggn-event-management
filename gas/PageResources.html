@@ -1,0 +1,154 @@
+<script>
+/* PageResources.html — event materials library. */
+(function () {
+  'use strict';
+
+  var selectedEventID = '';
+
+  function render(host, ctx) {
+    selectedEventID = ctx.state.filters.resourcesEvent || '';
+    host.innerHTML = App.pageHead('resources.title', 'resources.lede', '') +
+      '<section class="card">' +
+      '<div class="toolbar">' +
+      '<label class="field" style="margin:0;min-width:260px"><span class="field__label">' + U.esc(t('participants.select_event')) + '</span>' +
+      '<select class="select" id="resourceEvent"><option value="">' + U.esc(t('common.loading')) + '</option></select></label>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn btn--sm btn--primary" data-action="upload" disabled id="uploadBtn">' + icon('upload', 14) + ' ' + U.esc(t('form.upload')) + '</button>' +
+      '</div>' +
+      '<div class="card__body" id="resourceBody">' + UI.skeleton(4) + '</div>' +
+      '</section>';
+
+    App.api('apiListEvents', { pageSize: 200, includeArchived: true }).then(function (data) {
+      var select = document.getElementById('resourceEvent');
+      if (!data.items.length) {
+        select.innerHTML = '<option value="">' + U.esc(t('events.empty')) + '</option>';
+        document.getElementById('resourceBody').innerHTML = UI.empty(t('events.empty'), '');
+        return;
+      }
+      select.innerHTML = data.items.map(function (item) {
+        return '<option value="' + U.attr(item.eventID) + '"' + (item.eventID === selectedEventID ? ' selected' : '') + '>' + U.esc(item.title) + '</option>';
+      }).join('');
+      if (!selectedEventID) { selectedEventID = data.items[0].eventID; select.value = selectedEventID; }
+      document.getElementById('uploadBtn').disabled = false;
+      load();
+    });
+
+    function load() {
+      App.api('apiListResources', { eventID: selectedEventID }).then(function (resources) {
+        var body = document.getElementById('resourceBody');
+        if (!resources.length) { body.innerHTML = UI.empty(t('resources.empty'), ''); return; }
+        body.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr>' +
+          '<th>' + U.esc(t('form.material_title')) + '</th><th>' + U.esc(t('common.type')) + '</th>' +
+          '<th>' + U.esc(t('form.visibility')) + '</th><th>' + U.esc(t('common.updated')) + '</th><th></th></tr></thead><tbody>' +
+          resources.map(function (resource) {
+            return '<tr><td><div class="table__title">' + U.esc(resource.title) + '</div>' +
+              '<div class="table__sub">' + U.esc(resource.mimeType || resource.externalUrl || '') + '</div></td>' +
+              '<td><span class="badge badge--neutral">' + U.esc(resource.type) + '</span></td>' +
+              '<td><span class="badge badge--' + (resource.visibility === 'PUBLIC' ? 'ok' : (resource.visibility === 'REGISTERED' ? 'info' : 'warn')) + '">' + U.esc(resource.visibility) + '</span></td>' +
+              '<td class="small nowrap">' + U.esc(U.fmtDateTime(resource.uploadedAt)) + '</td>' +
+              '<td class="actions">' +
+              (resource.isHtml ? '<span class="tiny muted">' + U.esc(t('resources.html_warning')) + '</span> ' : '') +
+              '<button class="btn btn--xs" data-visibility="' + U.attr(resource.resourceID) + '" data-current="' + U.attr(resource.visibility) + '">' + U.esc(t('common.edit')) + '</button> ' +
+              '<button class="btn btn--xs btn--danger" data-delete="' + U.attr(resource.resourceID) + '">' + U.esc(t('common.delete')) + '</button></td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<p class="small muted" style="margin:14px 0 0">' + U.esc(t('resources.private_note')) + '</p>';
+      }).catch(function (err) {
+        document.getElementById('resourceBody').innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+      });
+    }
+
+    host.addEventListener('change', function (event) {
+      if (event.target.id === 'resourceEvent') {
+        selectedEventID = event.target.value;
+        ctx.state.filters.resourcesEvent = selectedEventID;
+        load();
+      }
+    });
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (action && action.getAttribute('data-action') === 'upload') { openUpload(); return; }
+      var edit = event.target.closest('[data-visibility]');
+      if (edit) { editVisibility(edit.getAttribute('data-visibility'), edit.getAttribute('data-current')); return; }
+      var del = event.target.closest('[data-delete]');
+      if (del) {
+        UI.confirm({ title: t('common.delete'), message: t('common.cannot_undo'), danger: true, confirmLabel: t('common.delete') })
+          .then(function (ok) {
+            if (!ok) return;
+            App.api('apiDeleteResource', { resourceID: del.getAttribute('data-delete') }).then(function () {
+              UI.toast(t('resources.deleted'), 'success');
+              load();
+            });
+          });
+      }
+    });
+
+    function openUpload() {
+      UI.modal({
+        title: t('form.upload'),
+        subtitle: t('form.resources_intro'),
+        size: 'wide',
+        body: '<div class="form-grid">' +
+          '<label class="field"><span class="field__label">' + U.esc(t('form.material_title')) + ' <span class="req">*</span></span><input class="input" data-u="title"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('form.material_title_my')) + '</span><input class="input" data-u="titleMY"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('form.material_type')) + '</span><select class="select" data-u="type">' +
+          ['POSTER', 'BANNER', 'BOOKLET', 'SLIDES', 'DOCUMENT', 'LINK'].map(function (value) { return '<option value="' + value + '">' + value + '</option>'; }).join('') +
+          '</select></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('form.visibility')) + '</span><select class="select" data-u="visibility">' +
+          '<option value="PUBLIC">' + U.esc(I18n.lang() === 'my' ? 'Awam' : 'Public') + '</option>' +
+          '<option value="REGISTERED">' + U.esc(I18n.lang() === 'my' ? 'Peserta berdaftar' : 'Registered participants') + '</option>' +
+          '<option value="ADMIN">' + U.esc(I18n.lang() === 'my' ? 'Pentadbir sahaja' : 'Administrators only') + '</option>' +
+          '</select></label>' +
+          '<label class="field field--full"><span class="field__label">' + U.esc(t('common.file')) + '</span>' +
+          '<input class="input" type="file" data-u="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.ppt,.pptx,.docx,.xlsx,.html"></label>' +
+          '</div>',
+        footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
+          '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-act="cancel"]').addEventListener('click', close);
+          root.querySelector('[data-act="save"]').addEventListener('click', function () {
+            var payload = {
+              eventID: selectedEventID,
+              title: root.querySelector('[data-u="title"]').value,
+              titleMY: root.querySelector('[data-u="titleMY"]').value,
+              type: root.querySelector('[data-u="type"]').value,
+              visibility: root.querySelector('[data-u="visibility"]').value
+            };
+            var file = root.querySelector('[data-u="file"]');
+            GAS.upload('apiUploadResource', payload, file).then(function (saved) {
+              close();
+              if (saved.linkSharingBlocked) UI.toast(t('resources.link_blocked'), 'error', 9000);
+              else UI.toast(t('resources.uploaded'), 'success');
+              load();
+            }).catch(function (err) { UI.toast(UI.errorMessage(err), 'error'); });
+          });
+        }
+      });
+    }
+
+    function editVisibility(resourceID, current) {
+      UI.modal({
+        title: t('form.visibility'),
+        size: 'narrow',
+        body: '<label class="field"><span class="field__label">' + U.esc(t('form.visibility')) + '</span>' +
+          '<select class="select" data-v="visibility">' +
+          ['PUBLIC', 'REGISTERED', 'ADMIN'].map(function (value) {
+            return '<option value="' + value + '"' + (current === value ? ' selected' : '') + '>' + U.esc(value) + '</option>';
+          }).join('') + '</select></label>',
+        footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
+          '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-act="cancel"]').addEventListener('click', close);
+          root.querySelector('[data-act="save"]').addEventListener('click', function () {
+            App.api('apiUpdateResource', { resourceID: resourceID, visibility: root.querySelector('[data-v="visibility"]').value }).then(function () {
+              close(); UI.toast(t('form.saved'), 'success'); load();
+            });
+          });
+        }
+      });
+    }
+  }
+
+  App.register('resources', { title: 'resources.title', render: render });
+})();
+</script>

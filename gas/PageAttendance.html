@@ -1,0 +1,123 @@
+<script>
+/* PageAttendance.html — per-event attendance sheet. */
+(function () {
+  'use strict';
+
+  var selectedEventID = '';
+  var current = { participants: [], summary: { present: 0, absent: 0, notRecorded: 0, total: 0 } };
+  var enabled = true;
+
+  function render(host, ctx) {
+    selectedEventID = ctx.state.filters.attendanceEvent || '';
+    host.innerHTML = App.pageHead('attendance.title', 'attendance.lede', '') +
+      '<section class="card">' +
+      '<div class="toolbar">' +
+      '<label class="field" style="margin:0;min-width:260px"><span class="field__label">' + U.esc(t('participants.select_event')) + '</span>' +
+      '<select class="select" id="attendanceEvent"><option value="">' + U.esc(t('common.loading')) + '</option></select></label>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn btn--sm" data-action="export">' + icon('download', 14) + ' ' + U.esc(t('attendance.export')) + '</button>' +
+      '</div>' +
+      '<div id="attendanceSummary" class="row" style="padding:12px 16px;border-bottom:1px solid var(--line)"></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr>' +
+      '<th>' + U.esc(t('participants.col.name')) + '</th><th>' + U.esc(t('participants.col.category')) + '</th>' +
+      '<th>' + U.esc(t('participants.col.attendance')) + '</th><th>' + U.esc(t('common.time')) + '</th><th></th></tr></thead>' +
+      '<tbody id="attendanceBody"><tr><td colspan="5">' + UI.skeleton(4) + '</td></tr></tbody></table></div>' +
+      '</section>';
+
+    App.api('apiListEvents', { pageSize: 200, includeArchived: true }).then(function (data) {
+      var select = document.getElementById('attendanceEvent');
+      if (!data.items.length) {
+        select.innerHTML = '<option value="">' + U.esc(t('events.empty')) + '</option>';
+        return;
+      }
+      select.innerHTML = data.items.map(function (item) {
+        return '<option value="' + U.attr(item.eventID) + '"' + (item.eventID === selectedEventID ? ' selected' : '') + '>' + U.esc(item.title) + '</option>';
+      }).join('');
+      if (!selectedEventID) { selectedEventID = data.items[0].eventID; select.value = selectedEventID; }
+      loadEvent();
+    });
+
+    function loadEvent() {
+      App.api('apiGetEvent', { eventID: selectedEventID }).then(function (detail) {
+        enabled = detail.settings.AttendanceEnabled;
+        if (!enabled) {
+          document.getElementById('attendanceSummary').innerHTML = '<div class="alert alert--warn">' + icon('alert', 17) + '<div>' + U.esc(t('attendance.disabled')) + '</div></div>';
+          document.getElementById('attendanceBody').innerHTML = '<tr><td colspan="5">' + UI.empty(t('attendance.disabled'), '') + '</td></tr>';
+          return;
+        }
+        load();
+      });
+    }
+
+    function load() {
+      App.api('apiAttendance', { eventID: selectedEventID }).then(function (data) {
+        current = data;
+        document.getElementById('attendanceSummary').innerHTML =
+          '<span class="badge badge--ok">' + U.esc(t('attendance.present')) + ': ' + data.summary.present + '</span>' +
+          '<span class="badge badge--danger">' + U.esc(t('attendance.absent')) + ': ' + data.summary.absent + '</span>' +
+          '<span class="badge badge--neutral">' + U.esc(t('attendance.not_recorded')) + ': ' + data.summary.notRecorded + '</span>' +
+          '<div class="spacer"></div><span class="small muted">' + U.esc(t('attendance.summary', {
+            present: data.summary.present, absent: data.summary.absent, notRecorded: data.summary.notRecorded
+          })) + '</span>';
+
+        var body = document.getElementById('attendanceBody');
+        if (!data.participants.length) { body.innerHTML = '<tr><td colspan="5">' + UI.empty(t('attendance.empty'), '') + '</td></tr>'; return; }
+        body.innerHTML = data.participants.map(function (participant) {
+          return '<tr><td><div class="table__title">' + U.esc(participant.fullName) + '</div>' +
+            '<div class="table__sub mono">' + U.esc(participant.referenceNo) + '</div></td>' +
+            '<td class="small">' + U.esc(U.labelFor(ctx.state.options.categories, participant.category)) + '</td>' +
+            '<td>' + UI.statusBadge('attendance', participant.attendance) + '</td>' +
+            '<td class="small nowrap">' + U.esc(participant.checkInAt ? U.fmtDateTime(participant.checkInAt) : '—') + '</td>' +
+            '<td class="actions">' +
+            '<button class="btn btn--xs" data-mark="PRESENT" data-registration="' + U.attr(participant.registrationID) + '">' + U.esc(t('attendance.mark_present')) + '</button> ' +
+            '<button class="btn btn--xs btn--danger" data-mark="ABSENT" data-registration="' + U.attr(participant.registrationID) + '">' + U.esc(t('attendance.mark_absent')) + '</button>' +
+            '</td></tr>';
+        }).join('');
+      }).catch(function (err) {
+        document.getElementById('attendanceBody').innerHTML = '<tr><td colspan="5"><div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div></td></tr>';
+      });
+    }
+
+    host.addEventListener('change', function (event) {
+      if (event.target.id === 'attendanceEvent') {
+        selectedEventID = event.target.value;
+        ctx.state.filters.attendanceEvent = selectedEventID;
+        loadEvent();
+      }
+    });
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (action && action.getAttribute('data-action') === 'export') {
+        var rows = [['Reference', 'Name', 'Email', 'Category', 'Attendance', 'Check-in']];
+        current.participants.forEach(function (participant) {
+          rows.push([participant.referenceNo, participant.fullName, participant.email, participant.category, participant.attendance, participant.checkInAt]);
+        });
+        var csv = rows.map(function (row) {
+          return row.map(function (value) {
+            var text = String(value === null || value === undefined ? '' : value);
+            if (/^[=+\-@]/.test(text)) text = "'" + text;
+            return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+          }).join(',');
+        }).join('\r\n');
+        U.download('attendance-' + selectedEventID + '.csv', '\ufeff' + csv, 'text/csv;charset=utf-8;');
+        return;
+      }
+
+      var mark = event.target.closest('[data-mark]');
+      if (mark && enabled) {
+        var registrationID = mark.getAttribute('data-registration');
+        var status = mark.getAttribute('data-mark');
+        mark.classList.add('is-loading');
+        App.api('apiRecordAttendance', { registrationID: registrationID, status: status }).then(function () {
+          load();
+        }).then(function () { mark.classList.remove('is-loading'); }, function () { mark.classList.remove('is-loading'); });
+      }
+    });
+
+    loadEvent();
+  }
+
+  App.register('attendance', { title: 'attendance.title', render: render });
+})();
+</script>

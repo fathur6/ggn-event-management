@@ -1,0 +1,215 @@
+<script>
+/* PageSettings.html — branding, defaults, lookup lists and deployment facts. */
+(function () {
+  'use strict';
+
+  var tab = 'general';
+  var data = null;
+  var settingsDraft = null;
+
+  function render(host, ctx) {
+    host.innerHTML = App.pageHead('settings.title', 'settings.lede', '') +
+      '<div class="tabs" style="margin-bottom:16px">' +
+      '<button class="tab' + (tab === 'general' ? ' is-active' : '') + '" data-tab="general">' + U.esc(t('settings.tab.general')) + '</button>' +
+      '<button class="tab' + (tab === 'lookups' ? ' is-active' : '') + '" data-tab="lookups">' + U.esc(t('settings.tab.lookups')) + '</button>' +
+      '<button class="tab' + (tab === 'access' ? ' is-active' : '') + '" data-tab="access">' + U.esc(t('settings.tab.access')) + '</button>' +
+      '</div><div id="settingsBody">' + UI.skeleton(4) + '</div>';
+
+    function load() {
+      App.api('apiSettings').then(function (result) {
+        data = result;
+        settingsDraft = Object.assign({}, result.settings);
+        draw();
+      }).catch(function (err) {
+        document.getElementById('settingsBody').innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+      });
+    }
+
+    function draw() {
+      var hostBody = document.getElementById('settingsBody');
+      if (tab === 'general') hostBody.innerHTML = generalPanel();
+      else if (tab === 'lookups') hostBody.innerHTML = lookupsPanel();
+      else hostBody.innerHTML = accessPanel();
+    }
+
+    function input(key, text, options) {
+      var opts = options || {};
+      var value = settingsDraft[key] === undefined || settingsDraft[key] === null ? '' : settingsDraft[key];
+      if (opts.type === 'checkbox') {
+        return '<label class="switch"><div class="switch__text">' + U.esc(text) + '</div>' +
+          '<input type="checkbox" data-setting="' + key + '"' + (String(value) === 'true' ? ' checked' : '') + '></label>';
+      }
+      if (opts.select) {
+        return '<label class="field"><span class="field__label">' + U.esc(text) + '</span>' +
+          '<select class="select" data-setting="' + key + '">' + opts.select + '</select></label>';
+      }
+      return '<label class="field"><span class="field__label">' + U.esc(text) + '</span>' +
+        '<input class="input" data-setting="' + key + '" type="' + (opts.type || 'text') + '" value="' + U.attr(value) + '"></label>';
+    }
+
+    function generalPanel() {
+      return '<div class="stack">' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('settings.tab.general')) + '</div>' +
+        '<div class="form-grid">' +
+        input('SystemName', t('settings.app_name')) +
+        input('OrganisationName', t('settings.org_name')) +
+        input('OrganisationShort', t('settings.org_short')) +
+        input('SupportEmail', t('settings.support_email'), { type: 'email' }) +
+        input('SupportPhone', t('settings.support_phone')) +
+        input('WebsiteUrl', t('settings.website'), { type: 'url' }) +
+        input('DefaultLanguage', t('settings.default_language'), {
+          select: '<option value="en"' + (settingsDraft.DefaultLanguage === 'en' ? ' selected' : '') + '>English</option>' +
+            '<option value="my"' + (settingsDraft.DefaultLanguage === 'my' ? ' selected' : '') + '>Bahasa Melayu</option>'
+        }) +
+        input('TimeZone', t('settings.timezone')) +
+        input('BrandPrimary', t('settings.brand_primary'), { type: 'color' }) +
+        input('BrandAccent', t('settings.brand_accent'), { type: 'color' }) +
+        '</div></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('settings.defaults')) + '</div>' +
+        '<div class="form-grid">' + input('DefaultEventCapacity', t('settings.default_capacity'), { type: 'number' }) + '</div>' +
+        input('DefaultWaitingList', t('settings.default_waitlist'), { type: 'checkbox' }) +
+        input('DefaultConfirmationEmail', t('settings.default_email'), { type: 'checkbox' }) +
+        input('DefaultCalendarEnabled', t('settings.default_calendar'), { type: 'checkbox' }) +
+        input('DefaultAttendanceEnabled', t('settings.default_attendance'), { type: 'checkbox' }) +
+        input('DefaultShowParticipantNames', t('settings.default_names'), { type: 'checkbox' }) +
+        input('DefaultShowRemainingSeats', t('settings.default_seats'), { type: 'checkbox' }) +
+        '</section>' +
+        '<div class="row"><button class="btn btn--primary" data-action="save">' + U.esc(t('common.save')) + '</button></div>' +
+        '</div>';
+    }
+
+    function lookupsPanel() {
+      var grouped = {};
+      (data.masterData || []).forEach(function (item) {
+        if (!grouped[item.category]) grouped[item.category] = [];
+        grouped[item.category].push(item);
+      });
+      return '<div class="stack">' +
+        '<div class="row"><p class="small muted" style="margin:0;flex:1">' + U.esc(t('settings.masterdata_hint')) + '</p>' +
+        '<button class="btn btn--primary btn--sm" data-action="add-item">' + icon('plus', 14) + ' ' + U.esc(t('settings.add_item')) + '</button></div>' +
+        Object.keys(grouped).map(function (category) {
+          return '<section class="card"><div class="card__head"><h2>' + U.esc(category.replace(/_/g, ' ')) + '</h2></div>' +
+            '<div class="table-wrap"><table class="table table--compact"><thead><tr>' +
+            '<th>Code</th><th>English</th><th>Bahasa Melayu</th><th>' + U.esc(t('common.status')) + '</th><th></th></tr></thead><tbody>' +
+            grouped[category].map(function (item) {
+              return '<tr><td class="mono">' + U.esc(item.code) + '</td><td>' + U.esc(item.labelEN) + '</td>' +
+                '<td>' + U.esc(item.labelMY) + '</td>' +
+                '<td>' + (item.active ? '<span class="badge badge--ok">' + U.esc(t('common.yes')) + '</span>' : '<span class="badge badge--neutral">' + U.esc(t('common.no')) + '</span>') + '</td>' +
+                '<td class="actions"><button class="btn btn--xs" data-edit-item="' + U.attr(item.masterID) + '">' + U.esc(t('common.edit')) + '</button> ' +
+                '<button class="btn btn--xs btn--danger" data-delete-item="' + U.attr(item.masterID) + '">' + U.esc(t('common.delete')) + '</button></td></tr>';
+            }).join('') + '</tbody></table></div></section>';
+        }).join('') + '</div>';
+    }
+
+    function accessPanel() {
+      var ro = data.readOnly || {};
+      return '<div class="grid grid--2">' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('settings.readonly')) + '</div>' +
+        '<p class="small muted">' + U.esc(t('settings.readonly_hint')) + '</p>' +
+        '<dl class="kv">' +
+        '<dt>SPREADSHEET_ID</dt><dd class="mono">' + U.esc(ro.spreadsheetId || '—') + '</dd>' +
+        '<dt>DRIVE_FOLDER_ID</dt><dd class="mono">' + U.esc(ro.driveFolderId || '—') + '</dd>' +
+        '<dt>' + U.esc(t('settings.default_language')) + '</dt><dd>' + U.esc(ro.systemDefaultLanguage) + '</dd>' +
+        '<dt>External staff sign-in</dt><dd>' + U.esc(ro.externalStaffSignIn ? t('common.yes') : t('common.no')) + '</dd>' +
+        '<dt>Owner guard</dt><dd>' + U.esc(ro.ownerViewerConfigured ? t('common.yes') : t('common.no')) + '</dd>' +
+        '<dt>' + U.esc(t('settings.version')) + '</dt><dd>' + U.esc(ro.version) + '</dd>' +
+        '<dt>' + U.esc(t('settings.schema')) + '</dt><dd>' + U.esc(ro.schemaVersion) + '</dd>' +
+        '</dl></section>' +
+        '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('settings.mail_quota')) + '</div>' +
+        '<div class="kpi__value" style="font-size:26px">' + (data.mail && data.mail.remaining !== null ? data.mail.remaining : '—') + '</div>' +
+        '<div class="kpi__meta">' + U.esc(t('notifications.quota_value', { remaining: data.mail && data.mail.remaining !== null ? data.mail.remaining : '—' })) + '</div>' +
+        (data.mail && data.mail.remaining !== null && data.mail.remaining < 20
+          ? '<div class="alert alert--warn" style="margin-top:12px">' + icon('alert', 17) + '<div>' + U.esc(t('notifications.quota_warn')) + '</div></div>' : '') +
+        '</section></div>';
+    }
+
+    host.addEventListener('input', function (event) {
+      var field = event.target.closest('[data-setting]');
+      if (!field) return;
+      settingsDraft[field.getAttribute('data-setting')] = field.type === 'checkbox' ? (field.checked ? 'true' : 'false') : field.value;
+    });
+
+    host.addEventListener('change', function (event) {
+      var field = event.target.closest('[data-setting]');
+      if (!field) return;
+      settingsDraft[field.getAttribute('data-setting')] = field.type === 'checkbox' ? (field.checked ? 'true' : 'false') : field.value;
+    });
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (action) {
+        var name = action.getAttribute('data-action');
+        if (name === 'save') {
+          action.classList.add('is-loading');
+          App.api('apiSaveSettings', settingsDraft).then(function (result) {
+            data = result;
+            settingsDraft = Object.assign({}, result.settings);
+            UI.toast(t('settings.saved'), 'success');
+            action.classList.remove('is-loading');
+          }, function () { action.classList.remove('is-loading'); });
+          return;
+        }
+        if (name === 'add-item') { openItem(''); return; }
+      }
+
+      var tabButton = event.target.closest('[data-tab]');
+      if (tabButton) { tab = tabButton.getAttribute('data-tab'); ctx.refresh(); return; }
+
+      var editItem = event.target.closest('[data-edit-item]');
+      if (editItem) { openItem(editItem.getAttribute('data-edit-item')); return; }
+
+      var deleteItem = event.target.closest('[data-delete-item]');
+      if (deleteItem) {
+        UI.confirm({ title: t('common.delete'), message: t('common.cannot_undo'), danger: true, confirmLabel: t('common.delete') })
+          .then(function (ok) {
+            if (!ok) return;
+            App.api('apiDeleteMasterData', { masterID: deleteItem.getAttribute('data-delete-item') }).then(function () {
+              UI.toast(t('form.saved'), 'success');
+              load();
+            });
+          });
+      }
+    });
+
+    function openItem(masterID) {
+      var item = (data.masterData || []).filter(function (row) { return row.masterID === masterID; })[0] || {
+        masterID: '', category: 'EVENT_TYPE', code: '', labelEN: '', labelMY: '', sortOrder: 99, active: true
+      };
+      UI.modal({
+        title: masterID ? t('settings.edit_item') : t('settings.add_item'),
+        body: '<div class="form-grid">' +
+          '<label class="field"><span class="field__label">' + U.esc(t('common.type')) + '</span><select class="select" data-i="category">' +
+          ['EVENT_TYPE', 'PARTICIPANT_CATEGORY', 'FACULTY', 'TARGET_GROUP'].map(function (value) {
+            return '<option value="' + value + '"' + (item.category === value ? ' selected' : '') + '>' + U.esc(value) + '</option>';
+          }).join('') + '</select></label>' +
+          '<label class="field"><span class="field__label">Code</span><input class="input" data-i="code" value="' + U.attr(item.code) + '"></label>' +
+          '<label class="field"><span class="field__label">English</span><input class="input" data-i="labelEN" value="' + U.attr(item.labelEN) + '"></label>' +
+          '<label class="field"><span class="field__label">Bahasa Melayu</span><input class="input" data-i="labelMY" value="' + U.attr(item.labelMY) + '"></label>' +
+          '<label class="field"><span class="field__label">' + U.esc(t('form.order')) + '</span><input class="input" type="number" data-i="sortOrder" value="' + item.sortOrder + '"></label>' +
+          '<div class="field" style="justify-content:flex-end"><label class="check"><input type="checkbox" data-i="active"' + (item.active ? ' checked' : '') + '> ' + U.esc(t('form.active')) + '</label></div>' +
+          '</div>',
+        footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
+          '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
+        onMount: function (root, close) {
+          root.querySelector('[data-act="cancel"]').addEventListener('click', close);
+          root.querySelector('[data-act="save"]').addEventListener('click', function () {
+            var body = { masterID: masterID || undefined };
+            ['category', 'code', 'labelEN', 'labelMY'].forEach(function (key) {
+              body[key] = root.querySelector('[data-i="' + key + '"]').value;
+            });
+            body.sortOrder = Number(root.querySelector('[data-i="sortOrder"]').value);
+            body.active = root.querySelector('[data-i="active"]').checked;
+            App.api('apiSaveMasterData', body).then(function () {
+              close(); UI.toast(t('form.saved'), 'success'); load();
+            });
+          });
+        }
+      });
+    }
+
+    load();
+  }
+
+  App.register('settings', { title: 'settings.title', render: render });
+})();
+</script>

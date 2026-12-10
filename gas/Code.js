@@ -1,0 +1,290 @@
+/**
+ * Code.js — web app entry point and page routing.
+ *
+ * Routes
+ *   /exec                                    administrative portal (default)
+ *   /exec?page=admin                         administrative portal
+ *   /exec?page=events                        public list of open events
+ *   /exec?page=register&event=EVENT_SLUG     public registration page
+ *   /exec?page=confirmation&token=TOKEN      private registration confirmation
+ *
+ * The administrative route resolves the viewer's identity on the server before
+ * any HTML is rendered, so an unverified browser never receives the portal
+ * shell, its scripts or its navigation.
+ */
+
+function doGet(e) {
+  var params = (e && e.parameter) || {};
+  var page = String(params.page || '').toLowerCase();
+  var language = String(params.lang || '').toLowerCase();
+
+  try {
+    if (page === 'register') return renderPublicEvent_(params.event, language, params.preview);
+    if (page === 'confirmation') return renderPublicConfirmation_(params.token, language);
+    if (page === 'events') return renderPublicList_(language);
+    return renderAdminPortal_(params);
+  } catch (err) {
+    return renderErrorPage_(err);
+  }
+}
+
+function include_(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+function jsonForScript_(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function applyShell_(output, title) {
+  return output
+    .setTitle(title)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+    .addMetaTag('theme-color', '#26355a');
+}
+
+/* ------------------------------------------------------------------- admin */
+
+function renderAdminPortal_(params) {
+  var session;
+  try {
+    session = getSession_({ recordLogin: true });
+  } catch (err) {
+    return renderAccessPage_(err, params);
+  }
+
+  var settings = getSettings_();
+  var boot = {
+    mode: 'admin',
+    page: 'admin',
+    session: {
+      userID: session.userID,
+      fullName: session.fullName,
+      email: session.email,
+      role: session.role,
+      faculty: session.faculty,
+      authMethod: session.authMethod,
+      capabilities: session.capabilities
+    },
+    navigation: Perm.navigationFor(session),
+    branding: {
+      systemName: settings.SystemName,
+      organisation: settings.OrganisationName,
+      organisationShort: settings.OrganisationShort,
+      supportEmail: settings.SupportEmail,
+      website: settings.WebsiteUrl,
+      primary: settings.BrandPrimary,
+      accent: settings.BrandAccent,
+      version: CONFIG.VERSION
+    },
+    defaults: {
+      language: systemDefaultLanguage_(),
+      timezone: CONFIG.TIMEZONE
+    },
+    options: {
+      eventTypes: masterLabels_(readTable_('masterData'), 'EVENT_TYPE', systemDefaultLanguage_()),
+      categories: masterLabels_(readTable_('masterData'), 'PARTICIPANT_CATEGORY', systemDefaultLanguage_()),
+      faculties: masterLabels_(readTable_('masterData'), 'FACULTY', systemDefaultLanguage_()),
+      targetGroups: masterLabels_(readTable_('masterData'), 'TARGET_GROUP', systemDefaultLanguage_()),
+      fieldTypes: CONFIG.FIELD_TYPES,
+      modes: CONFIG.EVENT_MODES,
+      resourceTypes: CONFIG.RESOURCE_TYPES,
+      visibilities: CONFIG.RESOURCE_VISIBILITIES,
+      statuses: CONFIG.EVENT_STATUSES
+    },
+    initialRoute: String(params.section || 'dashboard'),
+    externalSignInEnabled: externalStaffSignInEnabled_(),
+    revision: getRevision_(),
+    serverTime: nowIso_()
+  };
+
+  var template = HtmlService.createTemplateFromFile('AdminIndex');
+  template.bootJson = jsonForScript_(boot);
+  template.appTitle = settings.SystemName + ' · ' + CONFIG.ORGANISATION_SHORT;
+  var output = template.evaluate();
+  return applyShell_(output, settings.SystemName + ' · PPS UniSZA');
+}
+
+function renderAccessPage_(err, params) {
+  var identity = viewerIdentity_();
+  var code = errorCode_(err);
+  var signInUrl = '';
+  try {
+    var base = ScriptApp.getService().getUrl();
+    if (base) {
+      signInUrl = 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(base);
+    }
+  } catch (ignore) {
+    signInUrl = '';
+  }
+
+  var titles = {
+    OWNER_ACCOUNT: 'Deployment owner account',
+    NOT_REGISTERED: 'Account not registered',
+    INACTIVE: 'Account inactive',
+    IDENTITY_UNAVAILABLE: 'Google identity not available',
+    UNAUTHENTICATED: 'Sign-in required'
+  };
+  var base = '';
+  try { base = ScriptApp.getService().getUrl() || ''; } catch (ignore) { base = ''; }
+
+  var template = HtmlService.createTemplateFromFile('AccessDenied');
+  template.reason = escapeHtml_(code);
+  template.reasonTitle = escapeHtml_(titles[code] || 'Access restricted');
+  template.message = escapeHtml_(String(err && err.message ? err.message : err));
+  template.signedInAs = escapeHtml_(identity.email || '');
+  template.signInUrl = signInUrl;
+  template.ownerAccount = !!identity.email && identity.email === ownerViewerEmail_();
+  template.externalSignInEnabled = externalStaffSignInEnabled_();
+  template.supportEmail = escapeHtml_(supportEmail_());
+  template.publicUrl = escapeHtml_(base ? base + '?page=events' : '');
+  var output = template.evaluate();
+  return applyShell_(output, CONFIG.SYSTEM_NAME + ' · Access');
+}
+
+/* ------------------------------------------------------------------ public */
+
+function renderPublicEvent_(slug, language, preview) {
+  var data;
+  var isPreview = String(preview || '') === '1' || String(preview || '').toLowerCase() === 'true';
+  try {
+    if (isPreview) {
+      var session = getSession_();
+      var context = loadEventContext_();
+      var event = (context.events || []).filter(function (row) {
+        return String(row.Slug || '').toLowerCase() === String(slug || '').trim().toLowerCase();
+      })[0];
+      if (!event) throw new AppError_('Event not found.', 'NOT_FOUND');
+      if (!Perm.canViewEvent(session, context, event.EventID)) {
+        throw new AppError_('Your account cannot preview this event.', 'FORBIDDEN');
+      }
+      data = publicEvent_(slug, language, { allowUnpublished: true });
+    } else {
+      data = publicEvent_(slug, language);
+    }
+  } catch (err) {
+    return renderPublicMessage_(errorCode_(err), err.message, language);
+  }
+  var boot = {
+    mode: 'public',
+    page: 'register',
+    preview: !!data.preview,
+    event: data,
+    branding: publicBranding_(),
+    languages: CONFIG.LANGUAGES,
+    language: data.language,
+    serverTime: nowIso_()
+  };
+  var template = HtmlService.createTemplateFromFile('PublicIndex');
+  template.bootJson = jsonForScript_(boot);
+  template.appTitle = (data.event.title || 'Event') + ' · PPS UniSZA';
+  return applyShell_(template.evaluate(), (data.event.title || 'Event registration') + ' · PPS UniSZA');
+}
+
+function renderPublicConfirmation_(token, language) {
+  var data;
+  try {
+    data = confirmationByToken_(token);
+  } catch (err) {
+    return renderPublicMessage_(errorCode_(err), err.message, language);
+  }
+  var boot = {
+    mode: 'public',
+    page: 'confirmation',
+    confirmation: data,
+    token: token,
+    branding: publicBranding_(),
+    languages: CONFIG.LANGUAGES,
+    language: data.language,
+    serverTime: nowIso_()
+  };
+  var template = HtmlService.createTemplateFromFile('PublicIndex');
+  template.bootJson = jsonForScript_(boot);
+  template.appTitle = 'Registration confirmation · PPS UniSZA';
+  return applyShell_(template.evaluate(), 'Registration confirmation · PPS UniSZA');
+}
+
+function renderPublicList_(language) {
+  var boot = {
+    mode: 'public',
+    page: 'list',
+    events: [],
+    branding: publicBranding_(),
+    languages: CONFIG.LANGUAGES,
+    language: language || systemDefaultLanguage_(),
+    serverTime: nowIso_()
+  };
+  try {
+    boot.events = publicEventList_();
+  } catch (err) {
+    boot.error = String(err && err.message ? err.message : err);
+  }
+  var template = HtmlService.createTemplateFromFile('PublicIndex');
+  template.bootJson = jsonForScript_(boot);
+  template.appTitle = 'Events · PPS UniSZA';
+  return applyShell_(template.evaluate(), 'Events · PPS UniSZA');
+}
+
+function renderPublicMessage_(code, message, language) {
+  var lang = assertLanguage_(language || systemDefaultLanguage_());
+  var headings = {
+    NOT_FOUND: lang === 'my' ? 'Program ini tidak tersedia' : 'This event is not available',
+    INVALID_TOKEN: lang === 'my' ? 'Pautan pengesahan tidak sah' : 'This confirmation link is not valid',
+    EXPIRED_TOKEN: lang === 'my' ? 'Pautan pengesahan telah tamat' : 'This confirmation link has expired'
+  };
+  var branding = publicBranding_();
+  var template = HtmlService.createTemplateFromFile('PublicMessage');
+  template.code = escapeHtml_(code || 'ERROR');
+  template.heading = escapeHtml_(headings[code] || (lang === 'my' ? 'Program tidak tersedia' : 'Event not available'));
+  template.safeMessage = escapeHtml_(String(message || ''));
+  template.language = lang;
+  template.branding = branding;
+  template.backLabel = lang === 'my' ? 'Lihat program akan datang' : 'See upcoming programmes';
+  template.brandedFooter = escapeHtml_('Pusat Pengajian Siswazah, Universiti Sultan Zainal Abidin');
+  template.returnUrl = (function () {
+    try {
+      var base = ScriptApp.getService().getUrl();
+      return base ? escapeHtml_(base + '?page=events' + (lang === 'my' ? '&lang=my' : '')) : '';
+    } catch (err) {
+      return '';
+    }
+  })();
+  return applyShell_(template.evaluate(), 'PPS UniSZA · Events');
+}
+
+function renderErrorPage_(err) {
+  var template = HtmlService.createTemplateFromFile('PublicMessage');
+  template.code = errorCode_(err);
+  template.message = String(err && err.message ? err.message : err);
+  template.language = systemDefaultLanguage_();
+  try { template.branding = publicBranding_(); } catch (e) {
+    template.branding = { systemName: CONFIG.SYSTEM_NAME, organisation: CONFIG.ORGANISATION };
+  }
+  template.returnUrl = '';
+  return applyShell_(template.evaluate(), CONFIG.SYSTEM_NAME);
+}
+
+/* ------------------------------------------------------- editor utilities */
+
+/** Shows where the web app is deployed; run from the Apps Script editor. */
+function getDeploymentInfo() {
+  return {
+    webAppUrl: ScriptApp.getService().getUrl(),
+    spreadsheetId: getProp_('SPREADSHEET_ID'),
+    driveFolderId: getDriveFolderId_(),
+    systemDefaultLanguage: systemDefaultLanguage_(),
+    externalStaffSignIn: externalStaffSignInEnabled_(),
+    ownerViewerConfigured: !!ownerViewerEmail_(),
+    version: CONFIG.VERSION
+  };
+}
+
+function doPost(e) {
+  return ContentService
+    .createTextOutput(JSON.stringify({ ok: false, error: 'This web app only accepts GET requests.' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}

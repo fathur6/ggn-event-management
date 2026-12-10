@@ -1,0 +1,68 @@
+<script>
+/* PageAudit.html — filterable audit trail. */
+(function () {
+  'use strict';
+
+  var filters = { search: '', entityType: '', action: '', limit: 100 };
+
+  function render(host, ctx) {
+    host.innerHTML = App.pageHead('audit.title', 'audit.lede', '') +
+      '<section class="card">' +
+      '<div class="toolbar">' +
+      '<div class="toolbar__search">' + icon('search', 15) +
+      '<input class="input" type="search" data-filter="search" placeholder="' + U.attr(t('audit.search')) + '"></div>' +
+      '<select class="select" data-filter="entityType"><option value="">' + U.esc(t('audit.col.entity')) + '</option>' +
+      ['EVENT', 'REGISTRATION', 'USER', 'ROLE', 'SETTINGS', 'ATTENDANCE', 'PARTICIPANT'].map(function (value) {
+        return '<option value="' + value + '">' + value + '</option>';
+      }).join('') + '</select>' +
+      '<div class="spacer"></div><button class="btn btn--sm" data-action="refresh">' + icon('refresh', 14) + '</button>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr>' +
+      '<th>' + U.esc(t('audit.col.when')) + '</th><th>' + U.esc(t('audit.col.actor')) + '</th>' +
+      '<th>' + U.esc(t('audit.col.action')) + '</th><th>' + U.esc(t('audit.col.entity')) + '</th>' +
+      '<th>' + U.esc(t('audit.col.detail')) + '</th></tr></thead>' +
+      '<tbody id="auditBody"><tr><td colspan="5">' + UI.skeleton(4) + '</td></tr></tbody></table></div></section>';
+
+    function load() {
+      App.api('apiAuditLog', filters).then(function (data) {
+        var body = document.getElementById('auditBody');
+        if (!data.entries.length) { body.innerHTML = '<tr><td colspan="5">' + UI.empty(t('audit.empty'), '') + '</td></tr>'; return; }
+        body.innerHTML = data.entries.map(function (entry) {
+          return '<tr><td class="small nowrap">' + U.esc(U.fmtDateTime(entry.Timestamp)) + '</td>' +
+            '<td class="small">' + U.esc(entry.ActorEmail || entry.ActorID || '') + '</td>' +
+            '<td><span class="badge badge--neutral">' + U.esc(entry.Action || '') + '</span></td>' +
+            '<td class="small">' + U.esc(entry.EntityType || '') + '<div class="table__sub mono">' + U.esc(entry.EntityID || '') + '</div></td>' +
+            '<td class="tiny mono" style="max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + U.attr(entry.Detail || '') + '">' + U.esc(entry.Detail || '') + '</td></tr>';
+        }).join('');
+      }).catch(function (err) {
+        document.getElementById('auditBody').innerHTML = '<tr><td colspan="5"><div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div></td></tr>';
+      });
+    }
+
+    var debounced = U.debounce(load, 320);
+
+    host.addEventListener('input', function (event) {
+      var field = event.target.closest('[data-filter]');
+      if (!field) return;
+      filters[field.getAttribute('data-filter')] = field.value;
+      debounced();
+    });
+
+    host.addEventListener('change', function (event) {
+      var field = event.target.closest('[data-filter]');
+      if (!field) return;
+      filters[field.getAttribute('data-filter')] = field.value;
+      load();
+    });
+
+    host.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-action]');
+      if (action && action.getAttribute('data-action') === 'refresh') load();
+    });
+
+    load();
+  }
+
+  App.register('audit', { title: 'audit.title', render: render });
+})();
+</script>

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en-MY">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="index, follow">
+  <title><?= appTitle ?></title>
+  <?!= include('Styles') ?>
+  <?!= include('PublicStyles') ?>
+</head>
+<body class="public-body">
+  <div id="app">
+    <div style="min-height:60vh;display:grid;place-items:center;padding:24px">
+      <div class="skeleton skeleton--card" style="width:240px"></div>
+    </div>
+  </div>
+
+  <?!= include('Brand') ?>
+  <?!= include('I18n') ?>
+  <?!= include('Core') ?>
+  <?!= include('PublicApp') ?>
+
+  <script>
+    window.BOOT = <?!= bootJson ?>;
+    PublicApp.start(window.BOOT);
+  </script>
+</body>
+</html>

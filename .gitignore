@@ -1,0 +1,15 @@
+# clasp credentials (never commit)
+.clasprc.json
+.clasprc.json.*
+
+# Local artefacts
+.artifacts/
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+test-output/
+
+# Local only
+*.local.md

@@ -1,0 +1,285 @@
+<script>
+/* ==========================================================================
+   AdminApp.html — shell, router and shared state for the management portal.
+   Navigation is hash based, so the Apps Script iframe never navigates away
+   from the page and no control ever produces a blank view.
+   ========================================================================== */
+var App = (function () {
+  'use strict';
+
+  var state = {
+    boot: null,
+    session: null,
+    navigation: [],
+    options: null,
+    branding: null,
+    route: null,
+    filters: {},
+    caches: {},
+    sidebarOpen: false
+  };
+
+  var pages = {};
+  var view = null;
+  var destroyed = [];
+
+  function register(key, definition) { pages[key] = definition; }
+
+  function start(boot) {
+    state.boot = boot;
+    state.session = boot.session;
+    state.navigation = boot.navigation || [];
+    state.options = boot.options || {};
+    state.branding = boot.branding || {};
+    I18n.detect(boot.defaults && boot.defaults.language);
+    document.documentElement.setAttribute('lang', I18n.lang() === 'my' ? 'ms-MY' : 'en-MY');
+    view = document.getElementById('app');
+    renderShell();
+    window.addEventListener('hashchange', route);
+    route();
+    setInterval(function () { refreshBadge(); }, 120000);
+  }
+
+  function navGroups() {
+    var main = state.navigation.filter(function (item) {
+      return ['users', 'settings', 'audit'].indexOf(item.key) === -1;
+    });
+    var admin = state.navigation.filter(function (item) {
+      return ['users', 'settings', 'audit'].indexOf(item.key) >= 0;
+    });
+    return { main: main, admin: admin };
+  }
+
+  function navItemHtml(item, current) {
+    return '<a class="nav-item' + (item.key === current ? ' is-active' : '') + '" href="#/' + item.key + '" data-nav="' + item.key + '">' +
+      icon(item.icon, 18) + '<span>' + U.esc(t(item.label)) + '</span></a>';
+  }
+
+  function renderShell() {
+    var groups = navGroups();
+    var current = (state.route && state.route.page) || state.boot.initialRoute || 'dashboard';
+    var navReady = state.navigation.some(function (item) { return item.key === current; });
+    if (!navReady) current = (state.navigation[0] || {}).key || 'dashboard';
+
+    view.innerHTML =
+      '<a class="skip-link" href="#view">Skip to content</a>' +
+      '<div class="shell">' +
+      '<aside class="sidebar' + (state.sidebarOpen ? ' is-open' : '') + '" id="sidebar">' +
+      '<div class="sidebar__brand">' +
+      '<img src="' + (window.__BRAND_LOGO__ || '') + '" alt="UniSZA Graduate School">' +
+      '<div class="sidebar__brand-text">' +
+      '<span class="sidebar__brand-title">' + U.esc(state.branding.systemName || 'GGN Events') + '</span>' +
+      '<span class="sidebar__brand-sub">' + U.esc(t('brand.org')) + '</span>' +
+      '</div></div>' +
+      '<nav class="sidebar__nav" aria-label="Main">' +
+      '<div class="sidebar__section">' + U.esc(t('nav.section.main')) + '</div>' +
+      groups.main.map(function (item) { return navItemHtml(item, current); }).join('') +
+      (groups.admin.length ? '<div class="sidebar__section">' + U.esc(t('nav.section.admin')) + '</div>' +
+        groups.admin.map(function (item) { return navItemHtml(item, current); }).join('') : '') +
+      '</nav>' +
+      '<div class="sidebar__foot">' +
+      '<strong>' + U.esc(state.session.fullName || '') + '</strong>' +
+      U.esc(UI.roleLabel(state.session.role)) +
+      '<div style="margin-top:10px"><a class="nav-item" href="#/public" data-action="open-public" style="padding-left:0;color:#9aa5bf">' + icon('external', 15) + ' <span style="margin-left:8px">' + U.esc(t('events.open_page')) + '</span></a></div>' +
+      '</div>' +
+      '</aside>' +
+      (state.sidebarOpen ? '<div class="sidebar-backdrop" data-action="close-sidebar"></div>' : '') +
+      '<div class="main">' +
+      '<header class="topbar">' +
+      '<button class="btn btn--ghost btn--icon topbar__menu" data-action="toggle-sidebar" aria-label="Menu">' + icon('menu', 18) + '</button>' +
+      '<div><div class="topbar__title" id="pageTitle">' + U.esc(t('nav.' + current)) + '</div>' +
+      '<div class="topbar__crumb" id="pageCrumb">' + U.esc(state.branding.organisationShort || 'PPS UniSZA') + '</div></div>' +
+      '<div class="topbar__spacer"></div>' +
+      '<div class="segmented" role="group" aria-label="' + U.attr(t('common.language')) + '">' +
+      '<button data-lang="en" class="' + (I18n.lang() === 'en' ? 'is-active' : '') + '">EN</button>' +
+      '<button data-lang="my" class="' + (I18n.lang() === 'my' ? 'is-active' : '') + '">MY</button>' +
+      '</div>' +
+      '<div class="topbar__user">' +
+      '<div class="avatar" title="' + U.attr(state.session.email) + '">' + U.esc(U.initials(state.session.fullName)) + '</div>' +
+      '<div><div class="topbar__user-name">' + U.esc(state.session.fullName) + '</div>' +
+      '<div class="topbar__user-role">' + U.esc(UI.roleLabel(state.session.role)) + '</div></div>' +
+      '<button class="btn btn--ghost btn--icon" data-action="sign-out" title="' + U.attr(t('logout')) + '">' + icon('logout', 17) + '</button>' +
+      '</div>' +
+      '</header>' +
+      '<main class="page" id="view" tabindex="-1"></main>' +
+      '</div></div>';
+
+    bindShell(view);
+  }
+
+  function bindShell(root) {
+    root.addEventListener('click', function (event) {
+      var langButton = event.target.closest('[data-lang]');
+      if (langButton) {
+        I18n.set(langButton.getAttribute('data-lang'));
+        renderShell();
+        renderPage(true);
+        return;
+      }
+      var action = event.target.closest('[data-action]');
+      if (!action) return;
+      var name = action.getAttribute('data-action');
+      if (name === 'toggle-sidebar') {
+        state.sidebarOpen = !state.sidebarOpen;
+        renderShell();
+        renderPage(true);
+      } else if (name === 'close-sidebar') {
+        state.sidebarOpen = false;
+        renderShell();
+        renderPage(true);
+      } else if (name === 'sign-out') {
+        signOut();
+      } else if (name === 'open-public') {
+        event.preventDefault();
+        openPublicSite();
+      }
+    });
+  }
+
+  function openPublicSite() {
+    var base = '';
+    try { base = window.location.href.split('?')[0]; } catch (err) { base = ''; }
+    if (!base) { UI.toast(t('errors.generic'), 'error'); return; }
+    window.open(base + '?page=events', '_blank');
+  }
+
+  function signOut() {
+    UI.confirm({
+      title: t('logout'),
+      message: I18n.lang() === 'my' ? 'Log keluar dari portal ini?' : 'Sign out of this portal?',
+      confirmLabel: t('logout')
+    }).then(function (ok) {
+      if (!ok) return;
+      window.__EXT_TOKEN__ = null;
+      try { sessionStorage.removeItem('ggn.token'); } catch (err) {}
+      GAS.call('apiSignOut').catch(function () {}).then(function () {
+        try { window.top.location.reload(); } catch (err) { window.location.reload(); }
+      });
+    });
+  }
+
+  function parseHash() {
+    var raw = String(window.location.hash || '').replace(/^#\/?/, '');
+    if (!raw) return { page: state.boot.initialRoute || 'dashboard', parts: [], query: {} };
+    var qIndex = raw.indexOf('?');
+    var path = qIndex >= 0 ? raw.slice(0, qIndex) : raw;
+    var query = {};
+    if (qIndex >= 0) {
+      raw.slice(qIndex + 1).split('&').forEach(function (pair) {
+        if (!pair) return;
+        var bits = pair.split('=');
+        query[decodeURIComponent(bits[0])] = decodeURIComponent((bits[1] || '').replace(/\+/g, ' '));
+      });
+    }
+    var parts = path.split('/').filter(Boolean);
+    return { page: parts[0] || 'dashboard', parts: parts, query: query };
+  }
+
+  function route() {
+    state.route = parseHash();
+    state.sidebarOpen = false;
+    if (view) renderShell();
+    renderPage(false);
+    window.scrollTo(0, 0);
+  }
+
+  function navigate(path) {
+    if (('#' + path) === window.location.hash) { renderPage(false); return; }
+    window.location.hash = path;
+  }
+
+  function currentPage() {
+    var route = state.route || { page: 'dashboard', parts: [] };
+    if (route.page === 'events' && route.parts && route.parts.length > 1) {
+      var detail = pages['events.detail'];
+      if (detail) {
+        detail.title = route.parts[1] === 'new' ? 'form.new_event' : 'form.edit_event';
+        return detail;
+      }
+    }
+    var key = route.page;
+    return pages[key] || pages.dashboard;
+  }
+
+  function renderPage(keep) {
+    var host = document.getElementById('view');
+    if (!host) return;
+    destroyed.forEach(function (fn) { try { fn(); } catch (err) {} });
+    destroyed = [];
+
+    var definition = currentPage();
+    if (!definition) {
+      host.innerHTML = UI.empty(t('errors.generic'), '');
+      return;
+    }
+    var titleKey = definition.title || ('nav.' + (state.route ? state.route.page : 'dashboard'));
+    var titleEl = document.getElementById('pageTitle');
+    if (titleEl) titleEl.textContent = t(titleKey);
+    var crumbEl = document.getElementById('pageCrumb');
+    if (crumbEl) crumbEl.textContent = definition.crumb ? t(definition.crumb) : (state.branding.organisationShort || 'PPS UniSZA');
+
+    if (!keep) host.innerHTML = '<div class="stack">' + UI.skeleton(3) + '</div>';
+    var ctx = {
+      route: state.route,
+      state: state,
+      navigate: navigate,
+      api: api,
+      destroy: function (fn) { destroyed.push(fn); },
+      refresh: function () { renderPage(true); }
+    };
+    try {
+      definition.render(host, ctx);
+    } catch (err) {
+      console.error(err);
+      host.innerHTML = '<div class="alert alert--danger">' + icon('alert', 17) + '<div>' + U.esc(UI.errorMessage(err)) + '</div></div>';
+    }
+  }
+
+  function api(fnName, payload, options) {
+    return GAS.call(fnName, payload).catch(function (err) {
+      if (!options || options.silent !== true) UI.toast(UI.errorMessage(err), 'error');
+      throw err;
+    });
+  }
+
+  function pageHead(titleKey, ledeKey, actionsHtml) {
+    return '<div class="page__head"><div class="page__head-text">' +
+      '<h1 class="page__title">' + U.esc(t(titleKey)) + '</h1>' +
+      (ledeKey ? '<p class="page__lede">' + U.esc(t(ledeKey)) + '</p>' : '') +
+      '</div><div class="page__actions">' + (actionsHtml || '') + '</div></div>';
+  }
+
+  function refreshBadge() {
+    // Reserved for a future live badge. Deliberately does not poll the server:
+    // Apps Script quotas are better spent on user actions.
+  }
+
+  function eventOptions() {
+    return (state.options.eventTypes || []).map(function (item) {
+      return '<option value="' + U.attr(item.value) + '">' + U.esc(item.label) + '</option>';
+    }).join('');
+  }
+
+  function optionList(list, selected) {
+    return (list || []).map(function (item) {
+      var value = item.value === undefined ? item.code : item.value;
+      var label = item.label === undefined ? item.LabelEN : item.label;
+      return '<option value="' + U.attr(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' + U.esc(label) + '</option>';
+    }).join('');
+  }
+
+  function publicBaseUrl() {
+    try { return window.location.href.split('?')[0]; } catch (err) { return ''; }
+  }
+
+  function registrationLink(slug) {
+    return publicBaseUrl() + '?page=register&event=' + encodeURIComponent(slug);
+  }
+
+  return {
+    start: start, register: register, pages: pages, state: state, navigate: navigate,
+    api: api, pageHead: pageHead, optionList: optionList, eventOptions: eventOptions,
+    registrationLink: registrationLink, publicBaseUrl: publicBaseUrl, renderPage: renderPage
+  };
+})();
+</script>
