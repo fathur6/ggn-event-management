@@ -101,6 +101,8 @@
           '</select></label>' +
           '<label class="field field--full"><span class="field__label">' + U.esc(t('common.file')) + '</span>' +
           '<input class="input" type="file" name="file" data-u="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.ppt,.pptx,.docx,.xlsx,.html"></label>' +
+          '<label class="field field--full"><span class="field__label">' + U.esc(t('form.external_url')) + '</span>' +
+          '<input class="input" data-u="externalUrl" type="url" placeholder="https://…"></label>' +
           '</form>',
         footer: '<button class="btn" data-act="cancel">' + U.esc(t('common.cancel')) + '</button>' +
           '<button class="btn btn--primary" data-act="save">' + U.esc(t('common.save')) + '</button>',
@@ -112,8 +114,16 @@
               title: root.querySelector('[data-u="title"]').value,
               titleMY: root.querySelector('[data-u="titleMY"]').value,
               type: root.querySelector('[data-u="type"]').value,
-              visibility: root.querySelector('[data-u="visibility"]').value
+              visibility: root.querySelector('[data-u="visibility"]').value,
+              externalUrl: root.querySelector('[data-u="externalUrl"]').value
             };
+            if (payload.type === 'LINK') {
+              if (!payload.externalUrl) { UI.toast(t('form.external_url'), 'error'); return; }
+              App.api('apiUploadResource', payload).then(function () {
+                close(); UI.toast(t('resources.uploaded'), 'success'); load();
+              });
+              return;
+            }
             var form = root.querySelector('[data-upload-form]');
             GAS.upload('apiUploadResource', payload, form).then(function (saved) {
               close();

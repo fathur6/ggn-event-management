@@ -794,6 +794,26 @@
         externalUrl: host.querySelector('[data-upload="externalUrl"]').value
       };
       var button = host.querySelector('[data-action="upload"]');
+
+      // A link resource has no file; post it as a normal API call.
+      if (payload.type === 'LINK') {
+        if (!payload.externalUrl) { UI.toast(t('form.external_url'), 'error'); return; }
+        if (button) button.classList.add('is-loading');
+        App.api('apiUploadResource', payload).then(function () {
+          UI.toast(t('resources.uploaded'), 'success');
+          var titleField = host.querySelector('[data-upload="title"]');
+          if (titleField) titleField.value = '';
+          var urlField = host.querySelector('[data-upload="externalUrl"]');
+          if (urlField) urlField.value = '';
+          loadResources();
+        }).then(function () {
+          if (button) button.classList.remove('is-loading');
+        }, function () {
+          if (button) button.classList.remove('is-loading');
+        });
+        return;
+      }
+
       if (button) button.classList.add('is-loading');
       var form = host.querySelector('[data-upload-form]');
       GAS.upload('apiUploadResource', payload, form).then(function (saved) {
