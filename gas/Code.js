@@ -82,10 +82,12 @@ function jsonForScript_(value) {
 }
 
 function applyShell_(output, title) {
+  // Only the viewport meta may be added through the API; Apps Script rejects
+  // other names (theme-color) with "not allowed in this context". Those live in
+  // the HTML templates instead.
   return output
     .setTitle(title)
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
-    .addMetaTag('theme-color', '#26355a');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
 }
 
 /* ------------------------------------------------------------------- admin */

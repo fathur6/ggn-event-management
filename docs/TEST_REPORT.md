@@ -2,7 +2,7 @@
 
 Date: 10 December 2026
 Module version: 1.0.0
-Apps Script version created: 6
+Apps Script version created: 7
 Deployment: `AKfycbx46zkyDXmV4-27K4axzrK6cSCRViOvbEY3xmtYsP47gZopaVi2qg8czLe9RVvQ2_Jf`
 
 ## Summary
@@ -120,7 +120,7 @@ covered by the UAT checklist in `DEPLOYMENT.md` §7:
 | Item | Status |
 | --- | --- |
 | Code pushed to script `16cocFfUHt669er3QYtkFR8fvP6i2O4pfuRr6qGSN2TWuNoDQ4YfsJmj4` | done |
-| Version 6 created and deployed | done |
+| Version 7 created and deployed | done |
 | Versioned deployment created (`…Q2_Jf`) | done |
 | `/exec` served to an anonymous visitor | **fails**: Google returns an access-denied/consent page |
 | `initializeDatabase()` executed against the workbook | **not run** |
