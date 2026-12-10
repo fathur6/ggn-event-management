@@ -358,7 +358,8 @@
         '<option value="ADMIN">' + U.esc(I18n.lang() === 'my' ? 'Pentadbir sahaja' : 'Administrators only') + '</option>' +
         '</select></label>' +
         '<label class="field field--full"><span class="field__label">' + U.esc(t('common.file')) + '</span>' +
-        '<input class="input" type="file" data-upload="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.ppt,.pptx,.docx,.xlsx,.html"></label>' +
+        '<input class="input" type="file" data-upload="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.ppt,.pptx,.docx,.xlsx,.html">' +
+        '<span class="field__hint" data-upload="fileinfo">' + U.esc(t('form.file_hint')) + '</span></label>' +
         '<label class="field field--full"><span class="field__label">' + U.esc(t('form.external_url')) + '</span>' +
         '<input class="input" data-upload="externalUrl" type="url" placeholder="https://… (for a link resource, leave the file empty)"></label>' +
         '<div class="field field--full"><button class="btn btn--primary" data-action="upload">' + icon('upload', 15) + ' ' + U.esc(t('form.upload')) + '</button></div>' +
@@ -588,7 +589,7 @@
         else list = list.filter(function (item) { return item !== code; });
         model.translations.en.targetGroups = list;
       }
-      if (target && target.type === 'file') return;
+      if (target && target.type === 'file') { showFileInfo(target); return; }
     });
 
     host.addEventListener('click', function (event) {
@@ -769,6 +770,17 @@
       });
     }
 
+    function showFileInfo(input) {
+      var info = host.querySelector('[data-upload="fileinfo"]');
+      if (!info) return;
+      if (input && input.files && input.files.length) {
+        var file = input.files[0];
+        info.textContent = file.name + ' · ' + Math.max(Math.round(file.size / 1024), 1) + ' KB';
+      } else {
+        info.textContent = t('form.file_hint');
+      }
+    }
+
     function doUpload() {
       var fileInput = host.querySelector('[data-upload="file"]');
       var title = host.querySelector('[data-upload="title"]').value;
@@ -788,6 +800,9 @@
         else UI.toast(t('resources.uploaded'), 'success');
         var titleField = host.querySelector('[data-upload="title"]');
         if (titleField) titleField.value = '';
+        var fileField = host.querySelector('[data-upload="file"]');
+        if (fileField) fileField.value = '';
+        showFileInfo(null);
         loadResources();
       }).catch(function (err) {
         UI.toast(UI.errorMessage(err), 'error');

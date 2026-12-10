@@ -32,7 +32,7 @@ Set these in **Project Settings → Script Properties**:
 | Property | Required | Purpose |
 | --- | --- | --- |
 | `SPREADSHEET_ID` | yes | the workbook id from its URL (`/spreadsheets/d/<ID>/edit`); never commit it |
-| `DRIVE_FOLDER_ID` | recommended | default folder for event materials |
+| `DRIVE_FOLDER_ID` | recommended | default folder for event materials (may also be set in Settings → General by pasting the folder link) |
 | `SYSTEM_DEFAULT_LANG` | optional | `en` (default) or `my` |
 | `SUPPORT_EMAIL` | optional | reply-to and footer address |
 | `OWNER_VIEWER_EMAIL` | recommended | deployment owner account refused as a viewer |

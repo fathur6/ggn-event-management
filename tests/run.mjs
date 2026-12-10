@@ -497,6 +497,37 @@ test('settings persist and are validated', () => {
   fails(h.call('apiCall', 'apiSaveSettings', { BrandPrimary: 'blue' }), 'VALIDATION');
 });
 
+test('a Drive folder link is reduced to its id', () => {
+  const cases = [
+    ['https://drive.google.com/drive/folders/AbC123dEf456GhI789', 'AbC123dEf456GhI789'],
+    ['https://drive.google.com/open?id=AbC123dEf456GhI789&usp=drive_fs', 'AbC123dEf456GhI789'],
+    ['https://drive.google.com/drive/u/0/folders/AbC123dEf456GhI789?usp=sharing', 'AbC123dEf456GhI789'],
+    ['AbC123dEf456GhI789', 'AbC123dEf456GhI789'],
+    ['', ''],
+    ['not a folder link', '']
+  ];
+  cases.forEach(pair => equal(h.run('extractDriveFolderId_(' + JSON.stringify(pair[0]) + ')'), pair[1]));
+});
+
+test('saving a folder link verifies access and stores the id', () => {
+  const folderId = 'FolderTest123456789';
+  h.driveFiles.set('folder:' + folderId, {
+    getId: () => folderId, getName: () => 'GGN Event Materials',
+    getFoldersByName: () => ({ hasNext: () => false, next: () => null }),
+    createFolder: () => null, createFile: () => null,
+    getFiles: () => ({ hasNext: () => false, next: () => null })
+  });
+  const saved = ok(h.call('apiCall', 'apiSaveSettings', {
+    DriveFolderId: 'https://drive.google.com/drive/folders/' + folderId
+  }));
+  equal(saved.settings.DriveFolderId, folderId);
+  equal(saved.readOnly.driveFolderName, 'GGN Event Materials');
+  fails(h.call('apiCall', 'apiSaveSettings', {
+    DriveFolderId: 'https://drive.google.com/drive/folders/DoesNotExist123'
+  }), 'VALIDATION');
+  h.properties.delete('DRIVE_FOLDER_ID');
+});
+
 test('resource upload validates mime type and size', () => {
   const blob = h.run('Utilities.newBlob(Utilities.base64Encode("hello"), "text/plain", "note.txt")');
   fails(h.call('apiCallUpload', 'apiUploadResource', {

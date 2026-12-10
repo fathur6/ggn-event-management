@@ -64,6 +64,16 @@
         input('TimeZone', t('settings.timezone')) +
         input('BrandPrimary', t('settings.brand_primary'), { type: 'color' }) +
         input('BrandAccent', t('settings.brand_accent'), { type: 'color' }) +
+        '<label class="field field--full"><span class="field__label">' + U.esc(t('settings.drive_folder')) + '</span>' +
+        '<input class="input" data-setting="DriveFolderId" type="text" value="' + U.attr(settingsDraft.DriveFolderId || '') + '" ' +
+        'placeholder="https://drive.google.com/drive/folders/…">' +
+        '<span class="field__hint">' + U.esc(t('settings.drive_folder_hint')) + '</span>' +
+        (data.readOnly.driveFolderName === 'INACCESSIBLE'
+          ? '<span class="field__error">' + U.esc(t('settings.drive_folder_blocked')) + '</span>'
+          : (data.readOnly.driveFolderName
+            ? '<span class="field__hint">' + U.esc(t('settings.drive_folder_active', { name: data.readOnly.driveFolderName })) + '</span>'
+            : '<span class="field__hint">' + U.esc(t('settings.drive_folder_none')) + '</span>')) +
+        '</label>' +
         '</div></section>' +
         '<section class="card card--pad"><div class="fieldset__legend">' + U.esc(t('settings.defaults')) + '</div>' +
         '<div class="form-grid">' + input('DefaultEventCapacity', t('settings.default_capacity'), { type: 'number' }) + '</div>' +
@@ -109,6 +119,7 @@
         '<dl class="kv">' +
         '<dt>SPREADSHEET_ID</dt><dd class="mono">' + U.esc(ro.spreadsheetId || '—') + '</dd>' +
         '<dt>DRIVE_FOLDER_ID</dt><dd class="mono">' + U.esc(ro.driveFolderId || '—') + '</dd>' +
+        '<dt>' + U.esc(t('settings.drive_folder')) + '</dt><dd>' + U.esc(ro.driveFolderName === 'INACCESSIBLE' ? t('settings.drive_folder_blocked') : (ro.driveFolderName || t('common.none'))) + '</dd>' +
         '<dt>' + U.esc(t('settings.default_language')) + '</dt><dd>' + U.esc(ro.systemDefaultLanguage) + '</dd>' +
         '<dt>External staff sign-in</dt><dd>' + U.esc(ro.externalStaffSignIn ? t('common.yes') : t('common.no')) + '</dd>' +
         '<dt>Owner guard</dt><dd>' + U.esc(ro.ownerViewerConfigured ? t('common.yes') : t('common.no')) + '</dd>' +

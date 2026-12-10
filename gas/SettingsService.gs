@@ -44,13 +44,23 @@ var SETTING_VALIDATORS = {
   DefaultShowRemainingSeats: boolSetting_,
   RegistrationLinkBase: function (value) { return assertUrl_(value, 'Registration link base', false) || ''; },
   DriveFolderId: function (value) {
-    var text = assertText_(value, 'Drive folder ID', 120, false);
+    var text = assertText_(value, 'Drive folder', 400, false);
     if (!text) return '';
+    var id = extractDriveFolderId_(text);
+    if (!id) {
+      throw new AppError_('Paste the Drive folder link or its folder ID.', 'VALIDATION', { field: 'DriveFolderId' });
+    }
     try {
-      var folder = DriveApp.getFolderById(text);
-      return folder.getId();
+      return DriveApp.getFolderById(id).getId();
     } catch (err) {
-      throw new AppError_('That Drive folder is not accessible to the deployment account.', 'VALIDATION', { field: 'DriveFolderId' });
+      var owner = '';
+      try { owner = String(Session.getEffectiveUser().getEmail() || ''); } catch (e) { owner = ''; }
+      throw new AppError_(
+        'The application cannot open that folder. Share it (Editor access) with ' +
+        (owner ? owner : 'the account that runs this deployment') + ' and try again.',
+        'VALIDATION',
+        { field: 'DriveFolderId' }
+      );
     }
   },
   BrandPrimary: colourSetting_,
@@ -95,6 +105,7 @@ function getSettingsAdmin_(session) {
     readOnly: {
       spreadsheetId: getProp_('SPREADSHEET_ID'),
       driveFolderId: getProp_('DRIVE_FOLDER_ID'),
+      driveFolderName: effectiveDriveFolderName_(),
       systemDefaultLanguage: systemDefaultLanguage_(),
       externalStaffSignIn: externalStaffSignInEnabled_(),
       ownerViewerConfigured: !!ownerViewerEmail_(),
@@ -193,6 +204,17 @@ function deleteMasterData_(session, payload) {
   audit_(session, 'MASTERDATA_DELETE', 'SETTINGS', masterID, null, { code: existing.Code });
   bumpRevision_(session.userID);
   return { deleted: true };
+}
+
+/** Name of the folder uploads actually land in, or '' when none is usable. */
+function effectiveDriveFolderName_() {
+  var id = getDriveFolderId_() || String(getSetting_('DriveFolderId', '') || '');
+  if (!id) return '';
+  try {
+    return DriveApp.getFolderById(id).getName();
+  } catch (err) {
+    return 'INACCESSIBLE';
+  }
 }
 
 function publicBranding_() {

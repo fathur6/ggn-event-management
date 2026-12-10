@@ -194,6 +194,25 @@ function maskEmail_(email) {
   return visible + new Array(Math.max(local.length - 1, 2)).join('*') + text.slice(at);
 }
 
+/**
+ * Accepts a Drive folder URL (…/folders/<id>, ?id=<id>, open?id=<id>) or a bare
+ * id and returns the id. Returns '' when nothing usable is present.
+ */
+function extractDriveFolderId_(value) {
+  var text = String(value === null || value === undefined ? '' : value).trim();
+  if (!text) return '';
+  var patterns = [
+    /\/folders\/([a-zA-Z0-9_-]{10,})/,
+    /[?&]id=([a-zA-Z0-9_-]{10,})/,
+    /^([a-zA-Z0-9_-]{10,})$/
+  ];
+  for (var i = 0; i < patterns.length; i += 1) {
+    var match = text.match(patterns[i]);
+    if (match) return match[1];
+  }
+  return '';
+}
+
 function formatPhone_(phone) {
   var text = String(phone || '').replace(/[^0-9+]/g, '');
   return text;
