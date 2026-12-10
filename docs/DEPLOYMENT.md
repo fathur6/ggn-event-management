@@ -36,6 +36,7 @@ Set these in **Project Settings → Script Properties**:
 | `SYSTEM_DEFAULT_LANG` | optional | `en` (default) or `my` |
 | `SUPPORT_EMAIL` | optional | reply-to and footer address |
 | `OWNER_VIEWER_EMAIL` | recommended | deployment owner account refused as a viewer |
+| `BOOTSTRAP_ADMIN_EMAIL` | first run only | address appointed by `setupInitialAdministrator()` when the editor cannot pass arguments |
 | `EXTERNAL_STAFF_SIGNIN` | optional | `true` enables emailed codes for staff outside the domain |
 | `TOKEN_SALT` | automatic | created on first token use; do not clear casually |
 
@@ -56,8 +57,12 @@ In the Apps Script editor run, in order:
 1. `initializeDatabase()` — creates missing worksheets, appends missing columns,
    seeds roles, permissions, lookup lists and settings, and copies the workbook
    first (the five newest automatic backups are kept).
-2. `setupInitialAdministrator('your.name@unisza.edu.my')` — appoints the first
-   Super Administrator. It refuses to run once an active one exists.
+2. `setupInitialAdministrator()` — appoints the first Super Administrator. The
+   Apps Script **Run** button cannot pass arguments, so set
+   `BOOTSTRAP_ADMIN_EMAIL` to the administrator's address first (or call
+   `setupInitialAdministrator('name@unisza.edu.my')` from another script). It
+   refuses to run once an active Super Administrator exists, and it warns if the
+   chosen address equals `OWNER_VIEWER_EMAIL`.
 3. `getDatabaseStatus()` — read-only confirmation of sheets, schema version and
    active administrators.
 4. `sendTestEmail()` — proves the mail scope is authorised.

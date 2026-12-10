@@ -417,12 +417,19 @@ function setupInitialAdministrator(email, fullName) {
     };
   }
 
+  // The Apps Script editor's Run button cannot pass arguments, so the address
+  // may also come from a Script Property. Order: argument → property → the
+  // account running the editor.
   var target = String(email || '').trim().toLowerCase();
+  if (!target) target = String(getProp_('BOOTSTRAP_ADMIN_EMAIL') || '').trim().toLowerCase();
   if (!target) {
     try { target = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase(); } catch (err) { target = ''; }
   }
   if (!target) {
-    throw new AppError_('An email address is required. Pass it as the first argument.', 'EMAIL_REQUIRED');
+    throw new AppError_(
+      'Set BOOTSTRAP_ADMIN_EMAIL in Script Properties, or call setupInitialAdministrator("you@unisza.edu.my").',
+      'EMAIL_REQUIRED'
+    );
   }
 
   var existing = findRecord_('users', 'Email', target);
@@ -437,7 +444,7 @@ function setupInitialAdministrator(email, fullName) {
 
   var user = {
     UserID: newId_('USR'),
-    FullName: String(fullName || target.split('@')[0]),
+    FullName: String(fullName || getProp_('BOOTSTRAP_ADMIN_NAME') || target.split('@')[0]),
     Email: target,
     Role: 'SUPER_ADMIN',
     Faculty: 'PPS',
@@ -453,7 +460,13 @@ function setupInitialAdministrator(email, fullName) {
   audit_({ userID: 'SYSTEM', email: 'SYSTEM' }, 'USER_BOOTSTRAP', 'USER', user.UserID, null, {
     role: 'SUPER_ADMIN'
   });
-  return { ok: true, created: true, email: target, userID: user.UserID };
+  var result = { ok: true, created: true, email: target, userID: user.UserID };
+  if (ownerViewerEmail_() === target) {
+    result.warning =
+      'This address is also OWNER_VIEWER_EMAIL, so the portal will refuse it. ' +
+      'Appoint a different administrator, or change OWNER_VIEWER_EMAIL.';
+  }
+  return result;
 }
 
 function getDatabaseStatus() {

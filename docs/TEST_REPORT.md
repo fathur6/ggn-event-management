@@ -2,7 +2,7 @@
 
 Date: 10 December 2026
 Module version: 1.0.0
-Apps Script version created: 4
+Apps Script version created: 5
 Deployment: `AKfycbx46zkyDXmV4-27K4axzrK6cSCRViOvbEY3xmtYsP47gZopaVi2qg8czLe9RVvQ2_Jf`
 
 ## Summary
@@ -119,7 +119,7 @@ covered by the UAT checklist in `DEPLOYMENT.md` §7:
 | Item | Status |
 | --- | --- |
 | Code pushed to script `16cocFfUHt669er3QYtkFR8fvP6i2O4pfuRr6qGSN2TWuNoDQ4YfsJmj4` | done |
-| Version 4 created and deployed | done |
+| Version 5 created and deployed | done |
 | Versioned deployment created (`…Q2_Jf`) | done |
 | `/exec` served to an anonymous visitor | **fails**: Google returns an access-denied/consent page |
 | `initializeDatabase()` executed against the workbook | **not run** |
@@ -143,7 +143,7 @@ this session has no browser session for that account.
 1. Sign in to <https://script.google.com> as `pps_tdakademik@unisza.edu.my`.
 2. Open the project and run `initializeDatabase()`, approving every permission
    prompt. Expected: a report listing created sheets and any warnings.
-3. Run `setupInitialAdministrator('your.name@unisza.edu.my')`.
+3. Set `BOOTSTRAP_ADMIN_EMAIL` (Script Properties), then run `setupInitialAdministrator()`.
 4. Run `getDatabaseStatus()` and `sendTestEmail()`.
 5. Open the `/exec` URL with your own UniSZA account.
 6. Re-run the checklist in `DEPLOYMENT.md` §7.
