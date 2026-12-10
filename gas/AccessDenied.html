@@ -100,7 +100,8 @@
           var code = document.getElementById('extCode').value;
           verify.classList.add('is-loading');
           GAS.pub('publicSignInVerify', { email: email, code: code }).then(function (result) {
-            try { window.top.location.reload(); } catch (e) { window.location.reload(); }
+            var target = '<?= portalUrl ?>' + '?token=' + encodeURIComponent(result.token);
+            try { window.top.location.href = target; } catch (e) { window.location.href = target; }
           }).catch(function (err) {
             status.textContent = err.message;
             verify.classList.remove('is-loading');

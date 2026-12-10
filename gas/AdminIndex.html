@@ -39,6 +39,10 @@
     window.BOOT = <?!= bootJson ?>;
     (function () {
       try {
+        if (window.BOOT.externalToken) sessionStorage.setItem('ggn.token', window.BOOT.externalToken);
+        window.__EXT_TOKEN__ = sessionStorage.getItem('ggn.token') || null;
+      } catch (err) { window.__EXT_TOKEN__ = null; }
+      try {
         App.start(window.BOOT);
       } catch (err) {
         var host = document.getElementById('app');

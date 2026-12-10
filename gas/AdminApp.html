@@ -137,8 +137,7 @@ var App = (function () {
   }
 
   function openPublicSite() {
-    var base = '';
-    try { base = window.location.href.split('?')[0]; } catch (err) { base = ''; }
+    var base = publicBaseUrl();
     if (!base) { UI.toast(t('errors.generic'), 'error'); return; }
     window.open(base + '?page=events', '_blank');
   }
@@ -268,8 +267,13 @@ var App = (function () {
     }).join('');
   }
 
+  /**
+   * The page runs inside the Apps Script sandbox iframe, whose own URL is a
+   * googleusercontent.com address. Public links must use the deployment URL the
+   * server knows, not window.location.
+   */
   function publicBaseUrl() {
-    try { return window.location.href.split('?')[0]; } catch (err) { return ''; }
+    return (state.boot && state.boot.publicBaseUrl) || '';
   }
 
   function registrationLink(slug) {

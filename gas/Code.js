@@ -17,6 +17,7 @@ function doGet(e) {
   var params = (e && e.parameter) || {};
   var page = String(params.page || '').toLowerCase();
   var language = String(params.lang || '').toLowerCase();
+  if (params.token) __REQUEST_TOKEN = String(params.token);
 
   try {
     if (page === 'register') return renderPublicEvent_(params.event, language, params.preview);
@@ -24,7 +25,38 @@ function doGet(e) {
     if (page === 'events') return renderPublicList_(language);
     return renderAdminPortal_(params);
   } catch (err) {
+    if (errorCode_(err) === 'SCHEMA_MISSING') return renderSetupRequired_();
     return renderErrorPage_(err);
+  }
+}
+
+/**
+ * Shown when the workbook has not been initialised yet. Deliberately generic:
+ * a participant must not learn anything about the deployment from an error.
+ */
+function renderSetupRequired_() {
+  var lang = systemDefaultLanguage_();
+  var template = HtmlService.createTemplateFromFile('PublicMessage');
+  template.code = 'SETUP_REQUIRED';
+  template.heading = lang === 'my' ? 'Sistem sedang disediakan' : 'The system is being set up';
+  template.safeMessage = lang === 'my'
+    ? 'Pendaftaran belum dibuka. Sila cuba lagi sebentar lagi atau hubungi Pusat Pengajian Siswazah.'
+    : 'Registration is not open yet. Please try again shortly or contact the Graduate School.';
+  template.language = lang;
+  try { template.branding = publicBranding_(); } catch (err) {
+    template.branding = { systemName: CONFIG.SYSTEM_NAME, organisation: CONFIG.ORGANISATION, supportEmail: 'pps@unisza.edu.my' };
+  }
+  template.backLabel = '';
+  template.brandedFooter = 'Pusat Pengajian Siswazah, Universiti Sultan Zainal Abidin';
+  template.returnUrl = '';
+  return applyShell_(template.evaluate(), CONFIG.SYSTEM_NAME);
+}
+
+function serviceUrl_() {
+  try {
+    return String(ScriptApp.getService().getUrl() || '');
+  } catch (err) {
+    return '';
   }
 }
 
@@ -85,6 +117,7 @@ function renderAdminPortal_(params) {
       language: systemDefaultLanguage_(),
       timezone: CONFIG.TIMEZONE
     },
+    publicBaseUrl: serviceUrl_(),
     options: {
       eventTypes: masterLabels_(readTable_('masterData'), 'EVENT_TYPE', systemDefaultLanguage_()),
       categories: masterLabels_(readTable_('masterData'), 'PARTICIPANT_CATEGORY', systemDefaultLanguage_()),
@@ -97,6 +130,7 @@ function renderAdminPortal_(params) {
       statuses: CONFIG.EVENT_STATUSES
     },
     initialRoute: String(params.section || 'dashboard'),
+    externalToken: session.authMethod === 'TOKEN' ? String(params.token || '') : '',
     externalSignInEnabled: externalStaffSignInEnabled_(),
     revision: getRevision_(),
     serverTime: nowIso_()
@@ -142,6 +176,7 @@ function renderAccessPage_(err, params) {
   template.externalSignInEnabled = externalStaffSignInEnabled_();
   template.supportEmail = escapeHtml_(supportEmail_());
   template.publicUrl = escapeHtml_(base ? base + '?page=events' : '');
+  template.portalUrl = escapeHtml_(base);
   var output = template.evaluate();
   return applyShell_(output, CONFIG.SYSTEM_NAME + ' · Access');
 }
@@ -167,6 +202,7 @@ function renderPublicEvent_(slug, language, preview) {
       data = publicEvent_(slug, language);
     }
   } catch (err) {
+    if (errorCode_(err) === 'SCHEMA_MISSING') return renderSetupRequired_();
     return renderPublicMessage_(errorCode_(err), err.message, language);
   }
   var boot = {
@@ -177,6 +213,7 @@ function renderPublicEvent_(slug, language, preview) {
     branding: publicBranding_(),
     languages: CONFIG.LANGUAGES,
     language: data.language,
+    publicBaseUrl: serviceUrl_(),
     serverTime: nowIso_()
   };
   var template = HtmlService.createTemplateFromFile('PublicIndex');
@@ -200,6 +237,7 @@ function renderPublicConfirmation_(token, language) {
     branding: publicBranding_(),
     languages: CONFIG.LANGUAGES,
     language: data.language,
+    publicBaseUrl: serviceUrl_(),
     serverTime: nowIso_()
   };
   var template = HtmlService.createTemplateFromFile('PublicIndex');
@@ -216,6 +254,7 @@ function renderPublicList_(language) {
     branding: publicBranding_(),
     languages: CONFIG.LANGUAGES,
     language: language || systemDefaultLanguage_(),
+    publicBaseUrl: serviceUrl_(),
     serverTime: nowIso_()
   };
   try {
@@ -257,14 +296,25 @@ function renderPublicMessage_(code, message, language) {
 }
 
 function renderErrorPage_(err) {
+  var lang = systemDefaultLanguage_();
   var template = HtmlService.createTemplateFromFile('PublicMessage');
-  template.code = errorCode_(err);
-  template.message = String(err && err.message ? err.message : err);
-  template.language = systemDefaultLanguage_();
+  template.code = escapeHtml_(errorCode_(err));
+  template.heading = lang === 'my' ? 'Ada sesuatu yang tidak kena' : 'Something went wrong';
+  template.safeMessage = lang === 'my'
+    ? 'Halaman ini tidak dapat dimuatkan. Sila cuba lagi atau hubungi Pusat Pengajian Siswazah.'
+    : 'This page could not be loaded. Please try again or contact the Graduate School.';
+  template.language = lang;
   try { template.branding = publicBranding_(); } catch (e) {
-    template.branding = { systemName: CONFIG.SYSTEM_NAME, organisation: CONFIG.ORGANISATION };
+    template.branding = { systemName: CONFIG.SYSTEM_NAME, organisation: CONFIG.ORGANISATION, supportEmail: 'pps@unisza.edu.my' };
   }
-  template.returnUrl = '';
+  template.backLabel = lang === 'my' ? 'Kembali' : 'Go back';
+  template.brandedFooter = 'Pusat Pengajian Siswazah, Universiti Sultan Zainal Abidin';
+  template.returnUrl = (function () {
+    try {
+      var base = ScriptApp.getService().getUrl();
+      return base ? escapeHtml_(base + '?page=events') : '';
+    } catch (e) { return ''; }
+  })();
   return applyShell_(template.evaluate(), CONFIG.SYSTEM_NAME);
 }
 

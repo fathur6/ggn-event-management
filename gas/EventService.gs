@@ -576,7 +576,10 @@ function saveEventSettings_(eventID, data, now) {
   var record = { EventID: eventID, UpdatedAt: now };
   Object.keys(defaults).forEach(function (key) {
     if (key === 'DefaultLanguage') {
-      record[key] = assertLanguage_(data.defaultLanguage || (existing && existing.DefaultLanguage) || defaults.DefaultLanguage);
+      record[key] = assertLanguage_(
+        data.DefaultLanguage || data.defaultLanguage ||
+        (existing && existing.DefaultLanguage) || defaults.DefaultLanguage
+      );
       return;
     }
     record[key] = data[key] === undefined

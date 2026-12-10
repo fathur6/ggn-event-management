@@ -454,6 +454,7 @@ function confirmationByToken_(token) {
       ? (event.OnlineMeetingUrl || '')
       : '',
     responses: responses.map(function (row) { return { fieldKey: row.FieldKey, value: row.Value }; }),
+    token: token,
     icsToken: token,
     eventSettings: settings
   };

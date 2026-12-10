@@ -216,7 +216,11 @@ function listResources_(session, eventID) {
 
   return resources.map(function (resource) {
     var item = serialiseResource_(resource);
-    item.previewUrl = resource.DriveFileID && RESOURCE_IMAGE_TYPES.indexOf(String(resource.MimeType)) !== -1
+    // Only link-shared files can be rendered as an <img>; private files are
+    // delivered through apiResourcePayload instead.
+    item.previewUrl = (resource.DriveFileID &&
+      String(resource.Visibility).toUpperCase() === 'PUBLIC' &&
+      RESOURCE_IMAGE_TYPES.indexOf(String(resource.MimeType)) !== -1)
       ? driveViewUrl_(resource.DriveFileID)
       : '';
     item.isHtml = String(resource.MimeType).toLowerCase() === 'text/html';
