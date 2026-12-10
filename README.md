@@ -59,7 +59,7 @@ docs/                 architecture, schema, deployment, security, test report
 ```bash
 node build/build.mjs          # regenerate the inlined brand asset
 node tests/check-syntax.mjs   # parse every server file and inline script
-node tests/run.mjs            # 45 business-logic / integration tests
+node tests/run.mjs            # 46 business-logic / integration tests
 ```
 
 No npm dependencies. Node 18+ is required.
