@@ -514,9 +514,11 @@ var UI = (function () {
       last_super_admin: 'users.last_super'
     };
     if (known[code]) {
-      var base = t(known[code]);
-      if (code === 'validation' && err && err.message) return err.message;
-      return base;
+      // For actionable server messages (configuration, validation, mail) the
+      // specific text is more useful than the generic translation.
+      var specific = ['validation', 'config_missing', 'mail_quota', 'mail_failed', 'not_ready'];
+      if (specific.indexOf(code) !== -1 && err && err.message) return err.message;
+      return t(known[code]);
     }
     return (err && err.message) || t('errors.generic');
   }

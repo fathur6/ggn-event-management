@@ -19,7 +19,7 @@ function driveFolder_() {
   var folderId = getDriveFolderId_() || String(getSetting_('DriveFolderId', '') || '');
   if (!folderId) {
     throw new AppError_(
-      'No Drive folder is configured. Set DRIVE_FOLDER_ID in Script Properties, or run setupResourceFolder() in the Apps Script editor.',
+      'No Drive folder is configured yet. Open Settings → General → “Drive folder for materials”, paste the folder link and save, then try again.',
       'CONFIG_MISSING'
     );
   }
