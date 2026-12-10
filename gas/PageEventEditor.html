@@ -323,7 +323,8 @@
         '<button class="btn btn--sm" data-action="add-question"' + (model.eventID ? '' : ' disabled title="' + U.attr(t('form.save_draft')) + '"') + '>' + icon('plus', 14) + ' ' + U.esc(t('form.add_question')) + '</button></div>' +
         '<div id="fieldsList" class="card__body">' + (model.eventID
           ? UI.skeleton(3)
-          : '<div class="alert alert--info">' + icon('info', 17) + '<div>' + U.esc(t('form.save_draft')) + '</div></div>') + '</div></section>' +
+          : '<div class="alert alert--info">' + icon('info', 17) + '<div style="flex:1">' + U.esc(t('form.upload_needs_draft')) + '</div>' +
+            '<button class="btn btn--primary btn--sm" data-action="save-and-upload">' + U.esc(t('form.save_and_continue')) + '</button></div>') + '</div></section>' +
         '</div>';
     }
 
@@ -332,7 +333,9 @@
         '<section class="card"><div class="card__head"><div><h2>' + U.esc(t('form.upload')) + '</h2>' +
         '<div class="card__head-sub">' + U.esc(t('form.resources_intro')) + '</div></div></div>' +
         '<div class="card__body">' +
-        (model.eventID ? uploadForm() : '<div class="alert alert--info">' + icon('info', 17) + '<div>' + U.esc(t('form.save_draft')) + '</div></div>') +
+        (model.eventID ? uploadForm() : '<div class="alert alert--info">' + icon('info', 17) +
+          '<div style="flex:1">' + U.esc(t('form.upload_needs_draft')) + '</div>' +
+          '<button class="btn btn--primary btn--sm" data-action="save-and-upload">' + U.esc(t('form.save_and_continue')) + '</button></div>') +
         '</div>' +
         '<div id="resourceList" class="card__body" style="border-top:1px solid var(--line)">' + (model.eventID ? UI.skeleton(3) : '') + '</div>' +
         '</section></div>';
@@ -490,6 +493,26 @@
       }).catch(function () {});
     }
 
+    /**
+     * Steps 3 and 4 attach records to an event id, so a new event is saved as a
+     * draft first. The save happens silently; a failure leaves the user on the
+     * current step with the server's message.
+     */
+    function goToStep(nextIndex, trigger) {
+      if (!model.eventID && nextIndex >= 2) {
+        if (trigger) trigger.classList.add('is-loading');
+        save({ quiet: true }).then(function () {
+          stepIndex = nextIndex;
+          renderStep();
+        }).catch(function () {
+          if (trigger) trigger.classList.remove('is-loading');
+        });
+        return;
+      }
+      stepIndex = nextIndex;
+      renderStep();
+    }
+
     function validateStep(index) {
       if (index === 0) {
         if (!model.translations.en.title && !model.translations.my.title) {
@@ -580,8 +603,7 @@
       if (stepBtn) {
         var next = Number(stepBtn.getAttribute('data-step'));
         if (next > stepIndex && !validateStep(stepIndex)) return;
-        stepIndex = next;
-        renderStep();
+        goToStep(next, stepBtn);
         return;
       }
 
@@ -621,8 +643,17 @@
       if (name === 'prev') { stepIndex = Math.max(stepIndex - 1, 0); renderStep(); return; }
       if (name === 'next') {
         if (!validateStep(stepIndex)) return;
-        stepIndex = Math.min(stepIndex + 1, STEPS.length - 1);
-        renderStep();
+        goToStep(Math.min(stepIndex + 1, STEPS.length - 1), action);
+        return;
+      }
+      if (name === 'save-and-upload') {
+        action.classList.add('is-loading');
+        save({ quiet: true }).then(function () {
+          UI.toast(t('form.step_saved'), 'success');
+          renderStep();
+        }).catch(function () {
+          action.classList.remove('is-loading');
+        });
         return;
       }
       if (name === 'save' || name === 'save-draft') {

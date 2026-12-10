@@ -149,7 +149,67 @@ const publicBoot = {
   serverTime: '2026-12-10T09:00:00'
 };
 
+const sampleDetail = {
+  event: {
+    eventID: 'EVT-1', slug: sampleEvent.slug, type: 'WORKSHOP',
+    organizer: 'Pusat Pengajian Siswazah', coOrganizer: '', coordinatorName: 'Dr. Nurul Huda',
+    coordinatorEmail: 'nurul@unisza.edu.my', contactEmail: 'pps@unisza.edu.my', contactPhone: '+609 668 8000',
+    startDate: '2027-03-10', endDate: '2027-03-11', startTime: '09:00', endTime: '17:00',
+    timeZone: 'Asia/Kuala_Lumpur', mode: 'PHYSICAL', onlineMeetingUrl: '',
+    meetingUrlVisibility: 'REGISTERED', capacity: 60, unlimitedCapacity: false,
+    registrationOpenAt: '', registrationClosedAt: '2027-03-01T23:59:00',
+    eligibility: '', registrationStatusOverride: 'AUTO', lifecycleStatus: 'DRAFT',
+    publishedAt: '', archivedAt: '', createdBy: 'USR-1', createdAt: '2026-12-10T08:00:00',
+    updatedAt: '2026-12-10T09:00:00'
+  },
+  translations: {
+    en: {
+      title: 'Research Methodology Workshop for Postgraduate Students',
+      summary: sampleEvent.summary, description: sampleEvent.description,
+      objectives: sampleEvent.objectives, registrationInstructions: sampleEvent.registrationInstructions,
+      venueName: sampleEvent.venueName, venueAddress: sampleEvent.venueAddress,
+      mapsUrl: '', itinerary: '', targetGroups: 'POSTGRADUATE'
+    },
+    my: {
+      title: 'Bengkel Metodologi Penyelidikan untuk Pelajar Pascasiswazah',
+      summary: '', description: '', objectives: '', registrationInstructions: '',
+      venueName: 'Dewan Seminar, Pusat Pengajian Siswazah', venueAddress: '', mapsUrl: '',
+      itinerary: '', targetGroups: 'POSTGRADUATE'
+    }
+  },
+  settings: {
+    DefaultLanguage: 'en', ShowPoster: true, ShowParticipantNames: false,
+    ShowRegistrationCount: true, ShowRemainingSeats: true, ShowClosingDate: true,
+    ShowMaterials: true, ConfirmEmailEnabled: true, AllowEmailCopy: true,
+    CalendarEnabled: true, WaitingListEnabled: true, AttendanceEnabled: false,
+    ConsentPublicNames: false
+  },
+  resources: [],
+  fields: publicBoot.event.fields,
+  assignments: [],
+  counts: { confirmed: 42, waitlist: 2, cancelled: 1 },
+  registration: { status: 'OPEN', reason: 'WITHIN_WINDOW' },
+  effectiveStatus: 'DRAFT',
+  readiness: { ready: true, missing: [] },
+  permissions: {
+    canEdit: true, canPublish: true, canArchive: true, canManageResources: true,
+    canManageFields: true, canViewParticipants: true, canManageAssignments: true
+  }
+};
+
 const MOCK_RESPONSES = {
+  apiGetEvent: sampleDetail,
+  apiSaveEvent: sampleDetail,
+  apiListResources: [],
+  apiAttendance: { participants: [], summary: { present: 0, absent: 0, notRecorded: 0, total: 0 } },
+  apiListParticipants: { items: [], total: 0, page: 1, pageSize: 25, pages: 1, summary: { confirmed: 0, waitlist: 0, cancelled: 0, present: 0, absent: 0, notRecorded: 0 }, fields: [] },
+  apiEventReport: {
+    event: { eventID: 'EVT-1', slug: sampleEvent.slug, title: sampleEvent.title, startDate: sampleEvent.startDate, endDate: sampleEvent.endDate, organizer: sampleEvent.organizer, mode: 'PHYSICAL', lifecycleStatus: 'PUBLISHED', capacity: 60, unlimitedCapacity: false },
+    summary: { total: 45, confirmed: 42, waitlist: 2, cancelled: 1, remainingSeats: 18, registrationRate: 70, attendanceRate: null, present: 0, absent: 0, attendanceEnabled: false },
+    distribution: { category: [{ key: 'POST', label: 'Postgraduate student', count: 30, percent: 71 }], faculty: [{ key: 'FPKI', label: 'Faculty of Contemporary Islamic Studies', count: 12, percent: 29 }] },
+    trend: [{ date: '2026-12-01', count: 4 }, { date: '2026-12-02', count: 9 }, { date: '2026-12-03', count: 6 }],
+    generatedAt: '2026-12-10T09:00:00'
+  },
   apiDashboard: {
     kpi: {
       totalEvents: 8, upcoming: 3, openForRegistration: 2, ongoing: 1, completed: 2,
