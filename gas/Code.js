@@ -60,8 +60,17 @@ function serviceUrl_() {
   }
 }
 
-function include_(filename) {
+/**
+ * Template helper. HtmlService evaluates `<?!= include('Styles') ?>` inside the
+ * template scope, so the function must be named exactly `include`. The
+ * underscore variant is kept for server-side callers.
+ */
+function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+function include_(filename) {
+  return include(filename);
 }
 
 function jsonForScript_(value) {

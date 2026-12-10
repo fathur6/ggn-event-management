@@ -605,6 +605,19 @@ test('every translation key used by the interface exists', () => {
   equal(missing.length, 0, 'missing keys: ' + [...new Set(missing)].join(', '));
 });
 
+test('every template calls a real include() and a real partial', () => {
+  assert(typeof h.sandbox.include === 'function', 'global include() exists');
+  const names = new Set();
+  for (const file of readdirSync(join(ROOT, 'gas')).filter(name => name.endsWith('.html'))) {
+    const source = readFileSync(join(ROOT, 'gas', file), 'utf8');
+    for (const match of source.matchAll(/include\('([^']+)'\)/g)) names.add(match[1]);
+  }
+  assert(names.size > 0, 'templates include partials');
+  for (const name of names) {
+    readFileSync(join(ROOT, 'gas', name + '.html'), 'utf8');
+  }
+});
+
 console.log('\nSummary');
 console.log(`  ${passed} passed, ${failures.length} failed`);
 if (failures.length) {
