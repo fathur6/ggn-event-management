@@ -227,7 +227,9 @@ function migrateSchema_(context) {
 
     // Keep ISO date/datetime columns as plain text so Sheets cannot reinterpret
     // them in the viewer's timezone.
-    var textCols = (CONFIG.DATETIME_COLUMNS[key] || []).concat(CONFIG.DATE_COLUMNS[key] || []);
+    var textCols = (CONFIG.DATETIME_COLUMNS[key] || [])
+      .concat(CONFIG.DATE_COLUMNS[key] || [])
+      .concat(CONFIG.TIME_COLUMNS[key] || []);
     if (textCols.length) {
       var currentHeaders = sheet.getRange(1, 1, 1, width).getValues()[0]
         .map(function (h) { return String(h || '').trim(); });

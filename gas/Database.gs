@@ -97,11 +97,13 @@ function normaliseCell_(key, header, value) {
   var dateCols = (CONFIG.DATE_COLUMNS[key] || []);
   var numberCols = (CONFIG.NUMBER_COLUMNS[key] || []);
   var booleanCols = (CONFIG.BOOLEAN_COLUMNS[key] || []);
+  var timeCols = (CONFIG.TIME_COLUMNS[key] || []);
 
   if (value === null || value === undefined || value === '') {
     if (booleanCols.indexOf(header) !== -1) return false;
     return null;
   }
+  if (timeCols.indexOf(header) !== -1) return normaliseTime_(value) || null;
   if (datetimeCols.indexOf(header) !== -1) return isoDateTime_(value) || null;
   if (dateCols.indexOf(header) !== -1) return isoDate_(value) || null;
   if (numberCols.indexOf(header) !== -1) {

@@ -103,6 +103,25 @@ function assertDateTime_(value, label, required) {
   return match[1] + 'T' + match[2] + ':' + match[3] + ':' + (match[4] || '00');
 }
 
+/**
+ * Sheets turns "09:00" into a time value, which reads back as a Date on
+ * 1899-12-30. This reduces any of those shapes to HH:mm.
+ */
+function normaliseTime_(value) {
+  if (value === null || value === undefined || value === '') return '';
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    return Utilities.formatDate(value, CONFIG.TIMEZONE, 'HH:mm');
+  }
+  var text = String(value).trim();
+  var iso = text.match(/T(\d{2}:\d{2})/);
+  if (iso) return iso[1];
+  var plain = text.match(/^(\d{2}:\d{2})/);
+  if (plain) return plain[1];
+  var loose = text.match(/(\d{1,2}):(\d{2})/);
+  if (loose) return ('0' + loose[1]).slice(-2) + ':' + loose[2];
+  return '';
+}
+
 function assertInteger_(value, label, options) {
   var opts = options || {};
   var n = Number(value);

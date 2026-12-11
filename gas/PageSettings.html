@@ -69,7 +69,7 @@
         'placeholder="https://drive.google.com/drive/folders/…">' +
         '<span class="field__hint">' + U.esc(t('settings.drive_folder_hint')) + '</span>' +
         (data.readOnly.driveFolderName === 'INACCESSIBLE'
-          ? '<span class="field__error">' + U.esc(t('settings.drive_folder_blocked')) + '</span>'
+          ? '<span class="field__error">' + U.esc(t('settings.drive_folder_blocked', { account: data.readOnly.effectiveUser || 'the application account' })) + '</span>'
           : (data.readOnly.driveFolderName
             ? '<span class="field__hint">' + U.esc(t('settings.drive_folder_active', { name: data.readOnly.driveFolderName })) + '</span>'
             : '<span class="field__hint">' + U.esc(t('settings.drive_folder_none')) + '</span>')) +

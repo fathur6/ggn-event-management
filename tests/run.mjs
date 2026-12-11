@@ -509,6 +509,13 @@ test('a Drive folder link is reduced to its id', () => {
   cases.forEach(pair => equal(h.run('extractDriveFolderId_(' + JSON.stringify(pair[0]) + ')'), pair[1]));
 });
 
+test('a folder URL in Script Properties is normalised to its id', () => {
+  const folderId = 'PropFolder123456789';
+  h.properties.set('DRIVE_FOLDER_ID', 'https://drive.google.com/open?id=' + folderId + '&usp=drive_fs');
+  equal(h.call('getDriveFolderId_'), folderId);
+  h.properties.delete('DRIVE_FOLDER_ID');
+});
+
 test('saving a folder link verifies access and stores the id', () => {
   const folderId = 'FolderTest123456789';
   h.driveFiles.set('folder:' + folderId, {
@@ -713,6 +720,15 @@ test('every template calls a real include() and a real partial', () => {
   for (const name of names) {
     readFileSync(join(ROOT, 'gas', name + '.html'), 'utf8');
   }
+});
+
+test('time values survive the Sheets date epoch', () => {
+  equal(h.run('normaliseTime_("1899-12-30T09:00:00")'), '09:00');
+  equal(h.run('normaliseTime_("09:00")'), '09:00');
+  equal(h.run('normaliseTime_("9:05")'), '09:05');
+  equal(h.run('normaliseTime_("")'), '');
+  const stored = h.run('Utilities.formatDate(new Date(1899, 11, 30, 14, 30), CONFIG.TIMEZONE, "HH:mm")');
+  equal(h.run('normaliseTime_(new Date(1899, 11, 30, 14, 30))'), stored);
 });
 
 console.log('\nSummary');

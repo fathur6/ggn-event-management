@@ -106,6 +106,9 @@ function getSettingsAdmin_(session) {
       spreadsheetId: getProp_('SPREADSHEET_ID'),
       driveFolderId: getProp_('DRIVE_FOLDER_ID'),
       driveFolderName: effectiveDriveFolderName_(),
+      effectiveUser: (function () {
+        try { return String(Session.getEffectiveUser().getEmail() || ''); } catch (err) { return ''; }
+      })(),
       systemDefaultLanguage: systemDefaultLanguage_(),
       externalStaffSignIn: externalStaffSignInEnabled_(),
       ownerViewerConfigured: !!ownerViewerEmail_(),
@@ -208,7 +211,8 @@ function deleteMasterData_(session, payload) {
 
 /** Name of the folder uploads actually land in, or '' when none is usable. */
 function effectiveDriveFolderName_() {
-  var id = getDriveFolderId_() || String(getSetting_('DriveFolderId', '') || '');
+  var id = getDriveFolderId_() ||
+    extractDriveFolderId_(String(getSetting_('DriveFolderId', '') || ''));
   if (!id) return '';
   try {
     return DriveApp.getFolderById(id).getName();

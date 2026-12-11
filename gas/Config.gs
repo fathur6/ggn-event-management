@@ -156,6 +156,10 @@ var CONFIG = {
     eventsExtra: []
   },
 
+  TIME_COLUMNS: {
+    events: ['StartTime', 'EndTime']
+  },
+
   DATETIME_COLUMNS: {
     events: ['RegistrationOpenAt', 'RegistrationClosedAt', 'PublishedAt', 'ArchivedAt', 'CreatedAt', 'UpdatedAt'],
     registrations: ['TokenExpiresAt', 'SubmittedAt', 'UpdatedAt'],
@@ -336,8 +340,14 @@ function getSpreadsheet_() {
   return SpreadsheetApp.openById(id);
 }
 
+/**
+ * The folder id, tolerating a pasted Drive URL in Script Properties (a very
+ * easy mistake when configuring by hand). Returns null when unusable.
+ */
 function getDriveFolderId_() {
-  return getProp_('DRIVE_FOLDER_ID');
+  var raw = getProp_('DRIVE_FOLDER_ID');
+  if (!raw) return null;
+  return extractDriveFolderId_(raw) || null;
 }
 
 function systemDefaultLanguage_() {

@@ -104,11 +104,24 @@ var PublicApp = (function () {
   }
 
   function bind(root) {
+    if (root.__publicBound) return;
+    root.__publicBound = true;
     root.addEventListener('submit', function (event) {
       event.preventDefault();
       submitRegistration();
     });
     root.addEventListener('click', function (event) {
+      // Same reason as the admin portal: never let <base target="_top"> take an
+      // in-page anchor to the outer window.
+      var anchor = event.target.closest('a[href^="#"]');
+      if (anchor) {
+        event.preventDefault();
+        var id = (anchor.getAttribute('href') || '').slice(1);
+        var target = id ? document.getElementById(id) : null;
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+
       var lang = event.target.closest('[data-lang]');
       if (lang) { langSwitch(lang.getAttribute('data-lang')); return; }
       var action = event.target.closest('[data-action]');

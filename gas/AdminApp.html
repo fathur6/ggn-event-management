@@ -108,7 +108,25 @@ var App = (function () {
   }
 
   function bindShell(root) {
+    if (root.__shellBound) return;
+    root.__shellBound = true;
     root.addEventListener('click', function (event) {
+      // <base target="_top"> makes every anchor navigate the outer Apps Script
+      // window, which turns an internal route into a blank googleusercontent
+      // page. Internal links are handled here instead.
+      var internal = event.target.closest('a[href^="#"]');
+      if (internal) {
+        event.preventDefault();
+        var href = internal.getAttribute('href') || '';
+        if (href.indexOf('#/') === 0) {
+          navigate(href.slice(1));
+        } else if (href.length > 1) {
+          var target = document.getElementById(href.slice(1));
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
+
       var langButton = event.target.closest('[data-lang]');
       if (langButton) {
         I18n.set(langButton.getAttribute('data-lang'));

@@ -16,7 +16,8 @@
 var RESOURCE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 function driveFolder_() {
-  var folderId = getDriveFolderId_() || String(getSetting_('DriveFolderId', '') || '');
+  var folderId = getDriveFolderId_() ||
+    extractDriveFolderId_(String(getSetting_('DriveFolderId', '') || ''));
   if (!folderId) {
     throw new AppError_(
       'No Drive folder is configured yet. Open Settings → General → “Drive folder for materials”, paste the folder link and save, then try again.',
